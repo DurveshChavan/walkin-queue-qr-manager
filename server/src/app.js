@@ -15,6 +15,7 @@ const MONGO_READY_STATES = {
 
 const app = express();
 
+app.set('trust proxy', 1);
 app.use(helmet());
 app.use(
   cors({
@@ -29,20 +30,28 @@ app.use(
 );
 app.use(express.json());
 
-app.use(async (_req, _res, next) => {
+app.get('/api/health', async (_req, res) => {
   if (env.NODE_ENV !== 'test') {
-    await connectDB();
+    try {
+      await connectDB();
+    } catch {
+      // Keep health endpoint resilient when the database is temporarily unreachable.
+    }
   }
-  next();
-});
 
-app.get('/api/health', (_req, res) => {
   const readyState = mongoose.connection.readyState;
   res.status(200).json({
     status: 'ok',
     dbState: MONGO_READY_STATES[readyState] ?? 'unknown',
     uptimeSeconds: Math.floor(process.uptime()),
   });
+});
+
+app.use(async (_req, _res, next) => {
+  if (env.NODE_ENV !== 'test') {
+    await connectDB();
+  }
+  next();
 });
 
 app.use((req, _res, next) => {

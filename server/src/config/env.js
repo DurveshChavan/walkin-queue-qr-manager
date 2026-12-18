@@ -25,25 +25,35 @@ const originListSchema = z
   .refine(
     (origins) =>
       origins.every((origin) => {
-        if (origin === '*') return false;
+        if (origin.includes('*')) return false;
         try {
           const parsed = new URL(origin);
-          return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+          const isHttp = parsed.protocol === 'http:' || parsed.protocol === 'https:';
+          const hasNoCredentials = !parsed.username && !parsed.password;
+          const isBareOrigin = parsed.pathname === '/' && !parsed.search && !parsed.hash;
+          return isHttp && hasNoCredentials && isBareOrigin;
         } catch {
           return false;
         }
       }),
     {
-      message: 'CLIENT_ORIGIN entries must be valid http(s) URLs and never "*"',
+      message: 'CLIENT_ORIGIN entries must be valid http(s) origins without wildcards, paths, or credentials',
     }
   )
-  .transform((origins) => origins.map((origin) => new URL(origin).origin));
+  .transform((origins) => [...new Set(origins.map((origin) => new URL(origin).origin))]);
 
-const envSchema = z.object({
+export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive('PORT must be a positive integer').default(5000),
-  MONGO_URI: z.string().trim().min(1, 'MONGO_URI is required'),
-  JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters long'),
+  MONGO_URI: z
+    .string()
+    .trim()
+    .min(1, 'MONGO_URI is required')
+    .refine(
+      (uri) => uri.startsWith('mongodb://') || uri.startsWith('mongodb+srv://'),
+      'MONGO_URI must start with mongodb:// or mongodb+srv://'
+    ),
+  JWT_SECRET: z.string().trim().min(16, 'JWT_SECRET must be at least 16 characters long'),
   CLIENT_ORIGIN: originListSchema,
 });
 

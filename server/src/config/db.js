@@ -3,12 +3,37 @@ import { env } from './env.js';
 
 let cached = globalThis.__mongooseCache;
 if (!cached) {
-  cached = globalThis.__mongooseCache = { conn: null, promise: null };
+  cached = globalThis.__mongooseCache = { conn: null, promise: null, listenersBound: false };
+}
+
+function ensureDisconnectListeners() {
+  if (cached.listenersBound) {
+    return;
+  }
+  cached.listenersBound = true;
+
+  mongoose.connection.on('disconnected', () => {
+    if (cached.conn) {
+      cached.conn = null;
+      cached.promise = null;
+    }
+  });
 }
 
 export async function connectDB() {
-  if (mongoose.connection.readyState === 1 && cached.conn) {
+  ensureDisconnectListeners();
+
+  const { readyState } = mongoose.connection;
+
+  if (readyState === 1) {
+    cached.conn = cached.conn || mongoose;
     return cached.conn;
+  }
+
+  // If a prior connection dropped or is disconnecting, discard the stale cached promise.
+  if (cached.conn || readyState === 3) {
+    cached.conn = null;
+    cached.promise = null;
   }
 
   if (!cached.promise) {

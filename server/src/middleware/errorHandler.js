@@ -44,10 +44,13 @@ export function errorHandler(err, _req, res, _next) {
   }
 
   if (err?.name === 'CastError') {
+    const rawValue = err.value;
+    const safeValue =
+      rawValue !== null && typeof rawValue === 'object' ? '[invalid]' : String(rawValue);
     return res.status(400).json({
       error: {
         code: 'INVALID_ID',
-        message: `Invalid ${err.path || 'identifier'}: ${err.value}`,
+        message: `Invalid ${err.path || 'identifier'}: ${safeValue}`,
       },
     });
   }
@@ -79,7 +82,7 @@ export function errorHandler(err, _req, res, _next) {
     });
   }
 
-  if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+  if (err instanceof SyntaxError && (err.status === 400 || err.statusCode === 400) && 'body' in err) {
     return res.status(400).json({
       error: {
         code: 'INVALID_JSON',
@@ -88,12 +91,46 @@ export function errorHandler(err, _req, res, _next) {
     });
   }
 
+  if (err?.type === 'entity.too.large') {
+    return res.status(413).json({
+      error: {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'Request payload is too large',
+      },
+    });
+  }
+
+  if (
+    err?.name === 'MongoServerSelectionError' ||
+    err?.name === 'MongooseServerSelectionError' ||
+    err?.name === 'MongoNetworkError'
+  ) {
+    return res.status(503).json({
+      error: {
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'Database service temporarily unavailable',
+      },
+    });
+  }
+
+  const rawStatus = err?.statusCode ?? err?.status;
   const statusCode =
-    Number.isInteger(err?.statusCode) && err.statusCode >= 400 && err.statusCode < 600
-      ? err.statusCode
-      : 500;
+    Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500;
 
   const isProd = process.env.NODE_ENV === 'production';
+
+  if (statusCode >= 500 && process.env.NODE_ENV !== 'test') {
+    console.error('[errorHandler]', err);
+  }
+
+  if (statusCode < 500) {
+    return res.status(statusCode).json({
+      error: {
+        code: 'BAD_REQUEST',
+        message: isProd ? 'Request could not be processed' : err?.message || 'Bad request',
+      },
+    });
+  }
 
   return res.status(statusCode).json({
     error: {
