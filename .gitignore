@@ -2,6 +2,7 @@
 .env
 .env.*
 *.env
+!**/.env.example
 
 node_modules/
 .env
@@ -10,3 +11,5 @@ dist/
 build/
 coverage/
 .DS_Store
+
+Notes.txt
