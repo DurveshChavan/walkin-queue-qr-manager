@@ -4,6 +4,9 @@
 *.env
 !**/.env.example
 
+.temp
+.temp/*
+
 node_modules/
 .env
 .env.local

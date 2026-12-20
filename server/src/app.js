@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
 import { env } from './config/env.js';
 import { connectDB } from './config/db.js';
 import { AppError, errorHandler } from './middleware/errorHandler.js';
+import authRoutes from './routes/authRoutes.js';
 
 const MONGO_READY_STATES = {
   0: 'disconnected',
@@ -35,13 +36,33 @@ app.get('/api/health', async (_req, res) => {
     try {
       await connectDB();
     } catch {
-      // Keep health endpoint resilient when the database is temporarily unreachable.
+      // Keep liveness endpoint resilient when the database is temporarily unreachable.
     }
   }
 
   const readyState = mongoose.connection.readyState;
   res.status(200).json({
     status: 'ok',
+    ready: readyState === 1,
+    dbState: MONGO_READY_STATES[readyState] ?? 'unknown',
+    uptimeSeconds: Math.floor(process.uptime()),
+  });
+});
+
+app.get('/api/health/ready', async (_req, res) => {
+  if (env.NODE_ENV !== 'test') {
+    try {
+      await connectDB();
+    } catch {
+      // Fall through to report 503 not_ready when MongoDB cannot be reached.
+    }
+  }
+
+  const readyState = mongoose.connection.readyState;
+  const isReady = readyState === 1;
+
+  res.status(isReady ? 200 : 503).json({
+    status: isReady ? 'ready' : 'not_ready',
     dbState: MONGO_READY_STATES[readyState] ?? 'unknown',
     uptimeSeconds: Math.floor(process.uptime()),
   });
@@ -53,6 +74,8 @@ app.use(async (_req, _res, next) => {
   }
   next();
 });
+
+app.use('/api/auth', authRoutes);
 
 app.use((req, _res, next) => {
   next(new AppError(404, `Route not found: ${req.method} ${req.originalUrl}`, 'NOT_FOUND'));

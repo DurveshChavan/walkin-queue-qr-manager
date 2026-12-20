@@ -14,11 +14,13 @@ const { errorHandler } = await import('../src/middleware/errorHandler.js');
 
 describe('Phase 1 edge cases', () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     process.env.NODE_ENV = 'test';
     if (globalThis.__mongooseCache) {
       globalThis.__mongooseCache.conn = null;
       globalThis.__mongooseCache.promise = null;
+      globalThis.__mongooseCache.lastFailureAt = 0;
     }
   });
 
@@ -101,13 +103,27 @@ describe('Phase 1 edge cases', () => {
       expect(connB).toBe(mongoose);
     });
 
-    it('clears cached promise after failure and retries on next call', async () => {
+    it('fails fast during cooldown after failure and retries once cooldown elapses', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+
       const connectSpy = vi
         .spyOn(mongoose, 'connect')
         .mockRejectedValueOnce(new Error('Connection refused'))
         .mockResolvedValueOnce(mongoose);
 
       await expect(connectDB()).rejects.toThrow('Connection refused');
+      expect(connectSpy).toHaveBeenCalledTimes(1);
+
+      // Inside 5s cooldown: fails fast with 503 without calling mongoose.connect again
+      await expect(connectDB()).rejects.toMatchObject({
+        statusCode: 503,
+        code: 'SERVICE_UNAVAILABLE',
+      });
+      expect(connectSpy).toHaveBeenCalledTimes(1);
+
+      // After 5s cooldown elapses: retries mongoose.connect
+      vi.advanceTimersByTime(5001);
       await expect(connectDB()).resolves.toBe(mongoose);
       expect(connectSpy).toHaveBeenCalledTimes(2);
     });
@@ -225,24 +241,33 @@ describe('Phase 1 edge cases', () => {
   });
 
   describe('non-test health endpoint resilience when DB is unreachable', () => {
-    it('returns 200 on GET /api/health and 503 on other routes when connectDB fails', async () => {
+    it('returns 200 on /api/health, 503 on /api/health/ready, and fails fast on API routes', async () => {
       vi.resetModules();
       process.env.NODE_ENV = 'development';
 
       const dbErr = new Error('connect ECONNREFUSED');
       dbErr.name = 'MongoServerSelectionError';
-      vi.spyOn(mongoose, 'connect').mockRejectedValue(dbErr);
+      const connectSpy = vi.spyOn(mongoose, 'connect').mockRejectedValue(dbErr);
 
       const { app: devApp } = await import('../src/app.js');
 
       const healthRes = await request(devApp).get('/api/health');
       expect(healthRes.status).toBe(200);
       expect(healthRes.body.status).toBe('ok');
+      expect(healthRes.body.ready).toBe(false);
       expect(healthRes.body.dbState).toBe('disconnected');
+
+      const readyRes = await request(devApp).get('/api/health/ready');
+      expect(readyRes.status).toBe(503);
+      expect(readyRes.body.status).toBe('not_ready');
+      expect(readyRes.body.dbState).toBe('disconnected');
 
       const otherRes = await request(devApp).get('/api/anything-else');
       expect(otherRes.status).toBe(503);
       expect(otherRes.body.error.code).toBe('SERVICE_UNAVAILABLE');
+
+      // Cooldown prevented repeated mongoose.connect attempts across /api/health/ready and /api/anything-else
+      expect(connectSpy).toHaveBeenCalledTimes(1);
     });
   });
 });
