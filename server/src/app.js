@@ -6,6 +6,8 @@ import { env } from './config/env.js';
 import { connectDB } from './config/db.js';
 import { AppError, errorHandler } from './middleware/errorHandler.js';
 import authRoutes from './routes/authRoutes.js';
+import queueRoutes from './routes/queueRoutes.js';
+import tokenRoutes from './routes/tokenRoutes.js';
 
 const MONGO_READY_STATES = {
   0: 'disconnected',
@@ -76,6 +78,8 @@ app.use(async (_req, _res, next) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/queues', queueRoutes);
+app.use('/api/tokens', tokenRoutes);
 
 app.use((req, _res, next) => {
   next(new AppError(404, `Route not found: ${req.method} ${req.originalUrl}`, 'NOT_FOUND'));

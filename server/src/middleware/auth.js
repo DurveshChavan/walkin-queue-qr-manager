@@ -43,3 +43,13 @@ export function requireAuth(req, _res, next) {
 }
 
 export const auth = requireAuth;
+
+export function optionalAuth(req, _res, next) {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader !== 'string' || !authHeader.trim()) {
+    req.user = null;
+    return next();
+  }
+
+  return requireAuth(req, _res, next);
+}

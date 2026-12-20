@@ -24,7 +24,6 @@ const queueSchema = new mongoose.Schema(
       unique: true,
       lowercase: true,
       trim: true,
-      index: true,
     },
     isOpen: {
       type: Boolean,
