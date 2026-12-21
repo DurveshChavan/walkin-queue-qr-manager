@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, Clock, MapPin, RefreshCw, Ticket, Users } from 'lucide-react';
+import { Clock, MapPin, RefreshCw, Ticket, Users } from 'lucide-react';
 import {
   clearActivePassForQueue,
   getActivePassForQueue,
@@ -9,11 +9,15 @@ import {
   saveVisitorSecret,
   tokenApi,
 } from '../api/client.js';
+import ArrowRelay from '../components/ArrowRelay.jsx';
+import BrandMark from '../components/BrandMark.jsx';
 import HealthBanner from '../components/HealthBanner.jsx';
+import RollText from '../components/RollText.jsx';
+import ThemeToggle from '../components/ThemeToggle.jsx';
 
 const ACTIVE_STATUSES = new Set(['WAITING', 'CALLED', 'SERVING']);
 
-export default function PublicJoinPage() {
+export default function PublicJoinPage({ theme, onToggleTheme }) {
   const { slug } = useParams();
   const navigate = useNavigate();
 
@@ -44,7 +48,9 @@ export default function PublicJoinPage() {
 
   useEffect(() => {
     loadQueue();
-    const interval = window.setInterval(loadQueue, 10000);
+    const interval = window.setInterval(() => {
+      if (!document.hidden) loadQueue();
+    }, 10000);
     return () => window.clearInterval(interval);
   }, [loadQueue]);
 
@@ -123,186 +129,231 @@ export default function PublicJoinPage() {
   return (
     <>
       <HealthBanner />
-      <main className="mobile-wrap animate-in">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-          <Link to="/" className="brand-mark" style={{ fontSize: '0.92rem' }}>
-            <span className="brand-icon" style={{ width: 28, height: 28, borderRadius: 8 }}>
-              <Ticket size={15} />
-            </span>
-            <span>Walk-in Queue</span>
+      <div className="mobile-shell">
+        <header className="auth-topbar">
+          <Link to="/" style={{ color: 'inherit' }} data-ring>
+            <BrandMark label="Walk-in Queue" />
           </Link>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={loadQueue}>
-            <RefreshCw size={14} />
-            <span>Refresh</span>
-          </button>
-        </div>
+          <div className="top-actions">
+            <button
+              type="button"
+              className="btn btn-fill"
+              onClick={loadQueue}
+              aria-label="Refresh queue status"
+              data-ring
+            >
+              <RefreshCw size={15} strokeWidth={2} />
+            </button>
+            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+          </div>
+        </header>
 
-        {loading ? (
-          <section className="card" style={{ textAlign: 'center', padding: '2.5rem 1.25rem' }}>
-            <p className="muted">Loading live queue status…</p>
-          </section>
-        ) : notFound ? (
-          <section className="card empty-state" style={{ padding: '2.5rem 1.25rem' }}>
-            <h2>Queue not found</h2>
-            <p className="subtle" style={{ margin: '0.5rem 0 1.25rem' }}>
-              No walk-in queue exists for <code className="mono">{slug}</code>.
-            </p>
-            <Link to="/" className="btn btn-primary btn-sm">
-              Go Home
-            </Link>
-          </section>
-        ) : (
-          <section className="card" style={{ boxShadow: 'var(--shadow-md)' }}>
-            {resumePass && (
-              <div
-                className="alert alert-amber"
-                style={{
-                  flexDirection: 'column',
-                  alignItems: 'stretch',
-                  gap: '0.6rem',
-                  marginBottom: '1.15rem',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                  <strong>Already in line — Token #{resumePass.tokenNumber}</strong>
-                  <span className={`badge badge-${resumePass.status.toLowerCase()}`}>
-                    {resumePass.status}
+        <main className="mobile-main">
+          {loading ? (
+            <section className="card" style={{ textAlign: 'center', padding: '40px 20px' }}>
+              <p className="meta-quiet">Loading live queue status…</p>
+            </section>
+          ) : notFound ? (
+            <section className="card empty-state" style={{ padding: '40px 20px' }}>
+              <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 24, marginBottom: 8 }}>
+                Queue not found
+              </h1>
+              <p className="meta-quiet" style={{ marginBottom: 20 }}>
+                No walk-in queue exists for <code className="mono">{slug}</code>.
+              </p>
+              <Link to="/" className="btn btn-primary btn-lg" data-ring>
+                Go home
+              </Link>
+            </section>
+          ) : (
+            <>
+              {resumePass && (
+                <section className="resume-card" aria-label="Resume your active pass">
+                  <div className="resume-top">
+                    <strong style={{ fontSize: 16 }}>
+                      Already in line — <span className="mono">#{resumePass.tokenNumber}</span>
+                    </strong>
+                    <span className={`status status-${resumePass.status.toLowerCase()}`}>
+                      {resumePass.status}
+                    </span>
+                  </div>
+                  <p className="meta-quiet">
+                    We found an active pass for <strong>{resumePass.visitorName}</strong> on this device.
+                  </p>
+                  <Link
+                    to={`/pass/${resumePass.tokenId}`}
+                    className="btn btn-primary btn-lg btn-block"
+                    data-ring
+                  >
+                    <Ticket size={16} strokeWidth={2} />
+                    <span>Resume live pass (#{resumePass.tokenNumber})</span>
+                  </Link>
+                </section>
+              )}
+
+              <section className="card" style={{ borderRadius: 'var(--r-outer)', padding: 20 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                  <div>
+                    <h1
+                      style={{
+                        fontFamily: 'var(--font-display)',
+                        fontSize: 26,
+                        fontWeight: 800,
+                        letterSpacing: '-0.025em',
+                        lineHeight: 1.12,
+                      }}
+                    >
+                      {queue.name}
+                    </h1>
+                    {queue.locationLabel && (
+                      <p
+                        className="meta-quiet"
+                        style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 6 }}
+                      >
+                        <MapPin size={14} strokeWidth={2} />
+                        <span>{queue.locationLabel}</span>
+                      </p>
+                    )}
+                  </div>
+                  <span className={`status ${queue.isOpen && !isFull ? 'status-open' : 'status-closed'}`}>
+                    {!queue.isOpen ? 'Closed' : isFull ? 'Full' : 'Open'}
                   </span>
                 </div>
-                <span style={{ fontSize: '0.84rem' }}>
-                  We found an active pass for <strong>{resumePass.visitorName}</strong> on this device.
-                </span>
-                <Link to={`/pass/${resumePass.tokenId}`} className="btn btn-dark btn-sm btn-block">
-                  <Ticket size={14} />
-                  <span>Resume Your Live Pass (#{resumePass.tokenNumber})</span>
-                </Link>
-              </div>
-            )}
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', marginBottom: '0.75rem' }}>
-              <div>
-                <h1 style={{ fontSize: '1.5rem' }}>{queue.name}</h1>
-                {queue.locationLabel && (
-                  <p className="subtle" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', marginTop: '0.25rem' }}>
-                    <MapPin size={14} />
-                    <span>{queue.locationLabel}</span>
-                  </p>
+                <div className="stats-pair">
+                  <div className="stat-cell">
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <Users size={14} strokeWidth={2} />
+                      Waiting ahead
+                    </span>
+                    <strong>{queue.waitingCount}</strong>
+                  </div>
+                  <div className="stat-cell">
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <Clock size={14} strokeWidth={2} />
+                      Est. wait
+                    </span>
+                    <strong>
+                      {queue.estimatedWaitMinutes > 0 ? `~${queue.estimatedWaitMinutes} min` : 'Right away'}
+                    </strong>
+                  </div>
+                </div>
+
+                <div style={{ marginBottom: 18 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: 14,
+                      marginBottom: 6,
+                    }}
+                  >
+                    <span className="meta-quiet">Capacity used</span>
+                    <strong className="mono">
+                      {queue.activeCount} / {queue.maxCapacity}
+                    </strong>
+                  </div>
+                  <div className="meter-track">
+                    <div
+                      className={`meter-fill ${capacityPct >= 100 ? 'full' : capacityPct >= 75 ? 'warn' : ''}`}
+                      style={{ width: `${capacityPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {(queue.currentlyServing || queue.calledToken) && (
+                  <div className="alert" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>
+                      {queue.currentlyServing
+                        ? `Now serving: #${queue.currentlyServing.tokenNumber}`
+                        : `Last called: #${queue.calledToken.tokenNumber}`}
+                    </span>
+                    <strong className="mono">{queue.graceMinutes}m window</strong>
+                  </div>
                 )}
-              </div>
-              <span className={`badge ${queue.isOpen && !isFull ? 'badge-open' : 'badge-closed'}`}>
-                <span className="badge-dot" />
-                {!queue.isOpen ? 'Closed' : isFull ? 'Full' : 'Open'}
-              </span>
-            </div>
 
-            <div className="ticket-meta-grid" style={{ marginTop: '1rem' }}>
-              <div className="ticket-meta-cell">
-                <div className="ticket-meta-label" style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                  <Users size={12} />
-                  <span>Waiting Ahead</span>
-                </div>
-                <div className="ticket-meta-value tabular">{queue.waitingCount}</div>
-              </div>
-              <div className="ticket-meta-cell">
-                <div className="ticket-meta-label" style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                  <Clock size={12} />
-                  <span>Est. Wait</span>
-                </div>
-                <div className="ticket-meta-value tabular">
-                  {queue.estimatedWaitMinutes > 0 ? `~${queue.estimatedWaitMinutes} min` : 'Right away'}
-                </div>
-              </div>
-            </div>
+                {error && (
+                  <div className="alert alert-error" role="alert">
+                    <span>{error}</span>
+                  </div>
+                )}
 
-            <div style={{ marginBottom: '1.15rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', marginBottom: '0.3rem' }}>
-                <span className="muted">Capacity used</span>
-                <span className="mono" style={{ fontWeight: 700 }}>
-                  {queue.activeCount} / {queue.maxCapacity}
-                </span>
-              </div>
-              <div className="meter-track">
-                <div
-                  className={`meter-fill ${capacityPct >= 100 ? 'full' : capacityPct >= 75 ? 'warn' : ''}`}
-                  style={{ width: `${capacityPct}%` }}
-                />
-              </div>
-            </div>
+                {!queue.isOpen && (
+                  <div className="alert alert-called">
+                    <span>This counter is paused and not issuing new tokens right now.</span>
+                  </div>
+                )}
 
-            {(queue.currentlyServing || queue.calledToken) && (
-              <div className="alert" style={{ justifyContent: 'space-between', marginBottom: '1.15rem' }}>
-                <span>
-                  {queue.currentlyServing
-                    ? `Now Serving: #${queue.currentlyServing.tokenNumber}`
-                    : `Last Called: #${queue.calledToken.tokenNumber}`}
-                </span>
-                <span className="mono" style={{ fontWeight: 700, fontSize: '0.78rem' }}>
-                  {queue.graceMinutes}m check-in window
-                </span>
-              </div>
-            )}
+                {queue.isOpen && isFull && (
+                  <div className="alert alert-error">
+                    <span>This queue is at full capacity. A spot opens when someone finishes or expires.</span>
+                  </div>
+                )}
 
-            {error && (
-              <div className="alert alert-error" role="alert">
-                <span>{error}</span>
-              </div>
-            )}
+                <form onSubmit={handleJoin}>
+                  <div className="field">
+                    <label htmlFor="visitor-name">Your name</label>
+                    <div className="bracket-field">
+                      <input
+                        id="visitor-name"
+                        className="input"
+                        type="text"
+                        placeholder="Enter your name"
+                        required
+                        maxLength={80}
+                        disabled={!canJoin || submitting}
+                        value={visitorName}
+                        onChange={(e) => setVisitorName(e.target.value)}
+                        data-ring
+                      />
+                    </div>
+                  </div>
 
-            {!queue.isOpen && (
-              <div className="alert alert-amber">
-                <span>This counter is currently paused and not issuing new tokens. Check back shortly.</span>
-              </div>
-            )}
+                  <div className="field">
+                    <label htmlFor="visitor-note">
+                      Short note <span className="meta-quiet">(optional)</span>
+                    </label>
+                    <div className="bracket-field">
+                      <input
+                        id="visitor-note"
+                        className="input"
+                        type="text"
+                        placeholder="e.g. Lab report pickup"
+                        maxLength={200}
+                        disabled={!canJoin || submitting}
+                        value={visitorNote}
+                        onChange={(e) => setVisitorNote(e.target.value)}
+                        data-ring
+                      />
+                    </div>
+                  </div>
 
-            {queue.isOpen && isFull && (
-              <div className="alert alert-error">
-                <span>This queue is currently at full capacity. A spot opens as soon as a visitor finishes or expires.</span>
-              </div>
-            )}
+                  <button
+                    type="submit"
+                    className="btn btn-primary btn-lg btn-block"
+                    style={{ marginTop: 6 }}
+                    disabled={!canJoin || submitting}
+                    data-ring
+                  >
+                    {submitting ? (
+                      <span>Issuing your token…</span>
+                    ) : (
+                      <>
+                        <RollText text="Get walk-in token" />
+                        <ArrowRelay size={16} />
+                      </>
+                    )}
+                  </button>
 
-            <form onSubmit={handleJoin}>
-              <div className="field">
-                <label htmlFor="visitor-name">Your Name</label>
-                <input
-                  id="visitor-name"
-                  className="input"
-                  type="text"
-                  placeholder="Enter your name"
-                  required
-                  maxLength={80}
-                  disabled={!canJoin || submitting}
-                  value={visitorName}
-                  onChange={(e) => setVisitorName(e.target.value)}
-                />
-              </div>
-
-              <div className="field">
-                <label htmlFor="visitor-note">
-                  Short Note <span className="subtle">(optional)</span>
-                </label>
-                <input
-                  id="visitor-note"
-                  className="input"
-                  type="text"
-                  placeholder="e.g. Lab report pickup"
-                  maxLength={200}
-                  disabled={!canJoin || submitting}
-                  value={visitorNote}
-                  onChange={(e) => setVisitorNote(e.target.value)}
-                />
-              </div>
-
-              <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={!canJoin || submitting}>
-                <span>{submitting ? 'Issuing Your Token…' : 'Get Walk-in Token'}</span>
-                <ArrowRight size={17} />
-              </button>
-              <p className="field-hint" style={{ textAlign: 'center', marginTop: '0.65rem' }}>
-                No account required. Keep your live pass open to catch your {queue.graceMinutes}-minute check-in timer.
-              </p>
-            </form>
-          </section>
-        )}
-      </main>
+                  <p className="meta-quiet" style={{ textAlign: 'center', marginTop: 12 }}>
+                    No account needed. Keep your pass open to catch your {queue.graceMinutes}-minute check-in window.
+                  </p>
+                </form>
+              </section>
+            </>
+          )}
+        </main>
+      </div>
     </>
   );
 }

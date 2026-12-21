@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { Check, Copy, Download, ExternalLink, QrCode } from 'lucide-react';
+import { Check, Copy, Download } from 'lucide-react';
 
 export default function QrCodeCard({ queue }) {
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copied, setCopied] = useState(false);
+  const frameRef = useRef(null);
 
   const publicUrl = `${window.location.origin}/q/${queue.slug}`;
 
@@ -14,7 +15,7 @@ export default function QrCodeCard({ queue }) {
       width: 512,
       margin: 2,
       color: {
-        dark: '#14181F',
+        dark: '#050E14',
         light: '#FFFFFF',
       },
     })
@@ -29,6 +30,20 @@ export default function QrCodeCard({ queue }) {
       cancelled = true;
     };
   }, [publicUrl]);
+
+  function handleMove(event) {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const el = frameRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / rect.width - 0.5;
+    const y = (event.clientY - rect.top) / rect.height - 0.5;
+    el.style.transform = `perspective(600px) rotateX(${(-y * 6).toFixed(2)}deg) rotateY(${(x * 6).toFixed(2)}deg)`;
+  }
+
+  function handleLeave() {
+    if (frameRef.current) frameRef.current.style.transform = '';
+  }
 
   async function handleCopy() {
     try {
@@ -63,52 +78,61 @@ export default function QrCodeCard({ queue }) {
   }
 
   return (
-    <section className="card">
-      <div className="card-header" style={{ marginBottom: '0.75rem' }}>
-        <div>
-          <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-            <QrCode size={18} />
-            <span>Desk QR Pass</span>
-          </h3>
-          <p className="subtle">Scan to join without login.</p>
-        </div>
+    <section className="card" aria-label="Desk QR pass">
+      <div className="card-head" style={{ marginBottom: '10px' }}>
+        <h3>Desk QR pass</h3>
       </div>
 
-      <div className="qr-card-body">
-        <div className="qr-frame">
+      <div className="qr-box">
+        <div
+          ref={frameRef}
+          className="qr-frame"
+          onMouseMove={handleMove}
+          onMouseLeave={handleLeave}
+          data-ring
+        >
           {qrDataUrl ? (
             <img src={qrDataUrl} alt={`QR code for ${queue.name}`} />
           ) : (
-            <div style={{ width: 176, height: 176, display: 'grid', placeItems: 'center', color: 'var(--ink-muted)' }}>
+            <div style={{ width: 164, height: 164, display: 'grid', placeItems: 'center', color: '#56636D' }}>
               Generating…
             </div>
           )}
         </div>
 
-        <div className="qr-link-box" title={publicUrl}>
+        <div className="qr-link-display mono" title={publicUrl}>
           {publicUrl}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', width: '100%' }}>
-          <button type="button" className="btn btn-primary btn-sm" onClick={handleDownload} disabled={!qrDataUrl}>
-            <Download size={14} />
-            <span>Download PNG</span>
+        {/* Stacked full-width buttons eliminate card overflow on narrow sidebars */}
+        <div className="qr-actions">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handleDownload}
+            disabled={!qrDataUrl}
+            data-ring
+          >
+            <Download size={16} />
+            <span>Download QR PNG</span>
           </button>
-          <button type="button" className="btn btn-sm" onClick={handleCopy}>
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-            <span>{copied ? 'Copied' : 'Copy Link'}</span>
-          </button>
-        </div>
 
-        <a
-          href={`/q/${queue.slug}`}
-          target="_blank"
-          rel="noreferrer"
-          className="btn btn-ghost btn-sm btn-block"
-        >
-          <ExternalLink size={14} />
-          <span>Open Public Join Page</span>
-        </a>
+          <button type="button" className="btn btn-fill" onClick={handleCopy} data-ring>
+            {copied ? <Check size={16} /> : <Copy size={16} />}
+            <span>{copied ? 'Copied link' : 'Copy link'}</span>
+          </button>
+
+          <a
+            href={`/q/${queue.slug}`}
+            target="_blank"
+            rel="noreferrer"
+            className="pen-link"
+            style={{ alignSelf: 'center', marginTop: 2 }}
+            data-ring
+          >
+            Open public join page
+          </a>
+        </div>
       </div>
     </section>
   );

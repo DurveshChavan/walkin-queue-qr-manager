@@ -3,7 +3,7 @@ import { Loader2, WifiOff } from 'lucide-react';
 import { healthApi } from '../api/client.js';
 
 export default function HealthBanner() {
-  const [status, setStatus] = useState('checking'); // checking | ok | slow | error
+  const [status, setStatus] = useState('checking');
 
   useEffect(() => {
     let active = true;
@@ -18,11 +18,7 @@ export default function HealthBanner() {
       .then((res) => {
         if (!active) return;
         window.clearTimeout(slowTimer);
-        if (res?.ready === false) {
-          setStatus('error');
-        } else {
-          setStatus('ok');
-        }
+        setStatus(res?.ready === false ? 'error' : 'ok');
       })
       .catch(() => {
         if (!active) return;
@@ -44,7 +40,7 @@ export default function HealthBanner() {
     return (
       <div className="health-banner" role="status" aria-live="polite">
         <Loader2 size={15} />
-        <span>Waking up backend server… this may take a few seconds on first load.</span>
+        <span>Waking up backend server…</span>
       </div>
     );
   }
@@ -52,7 +48,7 @@ export default function HealthBanner() {
   return (
     <div className="health-banner error" role="alert">
       <WifiOff size={15} />
-      <span>Backend database is temporarily unreachable. Please try refreshing in a moment.</span>
+      <span>Backend database is temporarily unreachable. Try refreshing shortly.</span>
     </div>
   );
 }

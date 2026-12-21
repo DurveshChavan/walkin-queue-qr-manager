@@ -12,6 +12,18 @@
     />
   </head>
   <body>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('wq_theme');
+          if (t === 'dark' || t === 'light') {
+            document.documentElement.setAttribute('data-theme', t);
+          } else {
+            document.documentElement.setAttribute('data-theme', 'light');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
