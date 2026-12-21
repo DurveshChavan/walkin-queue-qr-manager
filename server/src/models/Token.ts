@@ -1,16 +1,34 @@
 import crypto from 'node:crypto';
-import mongoose from 'mongoose';
+import mongoose, { type Model, type Types } from 'mongoose';
 
-export const TOKEN_STATUSES = Object.freeze([
+export const TOKEN_STATUSES = [
   'WAITING',
   'CALLED',
   'SERVING',
   'COMPLETED',
   'EXPIRED',
   'CANCELLED',
-]);
+] as const;
 
-const tokenSchema = new mongoose.Schema({
+export type TokenStatus = (typeof TOKEN_STATUSES)[number];
+
+export interface IToken {
+  _id: Types.ObjectId;
+  queueId: Types.ObjectId;
+  tokenNumber: number;
+  visitorName: string;
+  visitorNote: string;
+  status: TokenStatus;
+  issuedAt: Date;
+  calledAt: Date | null;
+  checkInExpiresAt: Date | null;
+  servedAt: Date | null;
+  completedAt: Date | null;
+  closedAt: Date | null;
+  publicSecret: string;
+}
+
+const tokenSchema = new mongoose.Schema<IToken>({
   queueId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Queue',
@@ -70,8 +88,10 @@ const tokenSchema = new mongoose.Schema({
 
 tokenSchema.index({ queueId: 1, tokenNumber: 1 }, { unique: true });
 tokenSchema.index({ queueId: 1, status: 1, tokenNumber: 1 });
+tokenSchema.index({ queueId: 1, status: 1, checkInExpiresAt: 1 });
 tokenSchema.index({ closedAt: 1 }, { expireAfterSeconds: 604800 });
 
-export const Token = mongoose.models.Token || mongoose.model('Token', tokenSchema);
+export const Token: Model<IToken> =
+  (mongoose.models.Token as Model<IToken>) || mongoose.model<IToken>('Token', tokenSchema);
 
 export default Token;

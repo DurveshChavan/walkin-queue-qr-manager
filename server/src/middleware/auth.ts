@@ -1,8 +1,15 @@
+import type { RequestHandler } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
 
-export function requireAuth(req, _res, next) {
+interface TokenPayload {
+  sub?: unknown;
+  email?: unknown;
+  name?: unknown;
+}
+
+export const requireAuth: RequestHandler = (req, _res, next) => {
   const authHeader = req.headers.authorization;
   if (typeof authHeader !== 'string') {
     throw new AppError(401, 'Authentication required', 'UNAUTHORIZED');
@@ -13,43 +20,44 @@ export function requireAuth(req, _res, next) {
     throw new AppError(401, 'Authentication required', 'UNAUTHORIZED');
   }
 
-  let payload;
+  let payload: string | jwt.JwtPayload;
   try {
     payload = jwt.verify(match[1], env.JWT_SECRET);
   } catch {
     throw new AppError(401, 'Invalid or expired token', 'UNAUTHORIZED');
   }
 
+  const claims = typeof payload === 'object' && payload !== null ? (payload as TokenPayload) : null;
   if (
-    !payload ||
-    typeof payload !== 'object' ||
-    typeof payload.sub !== 'string' ||
-    !payload.sub ||
-    typeof payload.email !== 'string' ||
-    !payload.email ||
-    typeof payload.name !== 'string' ||
-    !payload.name
+    !claims ||
+    typeof claims.sub !== 'string' ||
+    !claims.sub ||
+    typeof claims.email !== 'string' ||
+    !claims.email ||
+    typeof claims.name !== 'string' ||
+    !claims.name
   ) {
     throw new AppError(401, 'Invalid or expired token', 'UNAUTHORIZED');
   }
 
   req.user = {
-    id: payload.sub,
-    email: payload.email,
-    name: payload.name,
+    id: claims.sub,
+    email: claims.email,
+    name: claims.name,
   };
 
   next();
-}
+};
 
 export const auth = requireAuth;
 
-export function optionalAuth(req, _res, next) {
+export const optionalAuth: RequestHandler = (req, res, next) => {
   const authHeader = req.headers.authorization;
   if (typeof authHeader !== 'string' || !authHeader.trim()) {
     req.user = null;
-    return next();
+    next();
+    return;
   }
 
-  return requireAuth(req, _res, next);
-}
+  requireAuth(req, res, next);
+};

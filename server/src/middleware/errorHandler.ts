@@ -1,9 +1,22 @@
+import type { ErrorRequestHandler } from 'express';
 import { ZodError } from 'zod';
 import { AppError } from '../utils/AppError.js';
 
 export { AppError };
 
-function formatZodMessage(error) {
+interface MongoLikeError extends Error {
+  code?: number;
+  status?: number;
+  statusCode?: number;
+  type?: string;
+  path?: string;
+  value?: unknown;
+  keyValue?: Record<string, unknown>;
+  errors?: Record<string, { message?: string } | undefined>;
+  cause?: { code?: number; keyValue?: Record<string, unknown> };
+}
+
+function formatZodMessage(error: ZodError): string {
   if (!error.issues?.length) {
     return 'Request validation failed';
   }
@@ -15,14 +28,14 @@ function formatZodMessage(error) {
     .join('; ');
 }
 
-function formatMongooseValidationMessage(error) {
+function formatMongooseValidationMessage(error: MongoLikeError): string {
   const messages = Object.values(error.errors || {})
     .map((entry) => entry?.message)
-    .filter(Boolean);
+    .filter((msg): msg is string => Boolean(msg));
   return messages.length ? messages.join('; ') : error.message || 'Validation failed';
 }
 
-function formatDuplicateKeyMessage(error) {
+function formatDuplicateKeyMessage(error: MongoLikeError): string {
   const keyValue = error.keyValue || error.cause?.keyValue;
   if (keyValue && typeof keyValue === 'object') {
     const fields = Object.keys(keyValue);
@@ -33,71 +46,78 @@ function formatDuplicateKeyMessage(error) {
   return 'Resource already exists';
 }
 
-export function errorHandler(err, _req, res, _next) {
+export const errorHandler: ErrorRequestHandler = (err: MongoLikeError, _req, res, _next) => {
   if (err instanceof ZodError || err?.name === 'ZodError') {
-    return res.status(400).json({
+    res.status(400).json({
       error: {
         code: 'VALIDATION_ERROR',
-        message: formatZodMessage(err),
+        message: formatZodMessage(err as unknown as ZodError),
       },
     });
+    return;
   }
 
   if (err?.name === 'CastError') {
     const rawValue = err.value;
     const safeValue =
       rawValue !== null && typeof rawValue === 'object' ? '[invalid]' : String(rawValue);
-    return res.status(400).json({
+    res.status(400).json({
       error: {
         code: 'INVALID_ID',
         message: `Invalid ${err.path || 'identifier'}: ${safeValue}`,
       },
     });
+    return;
   }
 
   if (err?.name === 'ValidationError') {
-    return res.status(400).json({
+    res.status(400).json({
       error: {
         code: 'VALIDATION_ERROR',
         message: formatMongooseValidationMessage(err),
       },
     });
+    return;
   }
 
   if (err?.code === 11000 || err?.cause?.code === 11000) {
-    return res.status(409).json({
+    res.status(409).json({
       error: {
         code: 'DUPLICATE_KEY',
         message: formatDuplicateKeyMessage(err),
       },
     });
+    return;
   }
 
   if (err instanceof AppError) {
-    return res.status(err.statusCode).json({
+    res.status(err.statusCode).json({
       error: {
         code: err.code,
         message: err.message,
       },
     });
+    return;
   }
 
   if (err instanceof SyntaxError && (err.status === 400 || err.statusCode === 400) && 'body' in err) {
-    return res.status(400).json({
+    res.status(400).json({
       error: {
         code: 'INVALID_JSON',
         message: 'Malformed JSON request body',
       },
     });
+    return;
   }
 
   if (err?.type === 'entity.too.large') {
-    return res.status(413).json({
+    res.status(413).json({
       error: {
         code: 'PAYLOAD_TOO_LARGE',
         message: 'Request payload is too large',
       },
     });
+    return;
   }
 
   if (
@@ -105,17 +125,20 @@ export function errorHandler(err, _req, res, _next) {
     err?.name === 'MongooseServerSelectionError' ||
     err?.name === 'MongoNetworkError'
   ) {
-    return res.status(503).json({
+    res.status(503).json({
       error: {
         code: 'SERVICE_UNAVAILABLE',
         message: 'Database service temporarily unavailable',
       },
     });
+    return;
   }
 
   const rawStatus = err?.statusCode ?? err?.status;
   const statusCode =
-    Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500;
+    typeof rawStatus === 'number' && Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus < 600
+      ? rawStatus
+      : 500;
 
   const isProd = process.env.NODE_ENV === 'production';
 
@@ -124,18 +147,19 @@ export function errorHandler(err, _req, res, _next) {
   }
 
   if (statusCode < 500) {
-    return res.status(statusCode).json({
+    res.status(statusCode).json({
       error: {
         code: 'BAD_REQUEST',
         message: isProd ? 'Request could not be processed' : err?.message || 'Bad request',
       },
     });
+    return;
   }
 
-  return res.status(statusCode).json({
+  res.status(statusCode).json({
     error: {
       code: 'INTERNAL_SERVER_ERROR',
       message: isProd ? 'Internal server error' : err?.message || 'Internal server error',
     },
   });
-}
+};

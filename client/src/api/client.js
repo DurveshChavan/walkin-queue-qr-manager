@@ -1,5 +1,5 @@
 const RAW_API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-export const API_BASE_URL = RAW_API_URL.replace(/\/+$/, '');
+export const API_BASE_URL = RAW_API_URL.trim().replace(/\/+$/, '');
 
 const TOKEN_STORAGE_KEY = 'wq_auth_token';
 const USER_STORAGE_KEY = 'wq_auth_user';
@@ -58,6 +58,34 @@ export function getVisitorSecret(tokenId) {
 export function removeVisitorSecret(tokenId) {
   try {
     window.sessionStorage.removeItem(`wq_token_secret:${tokenId}`);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function saveActivePassForQueue(slug, passInfo) {
+  if (!slug || !passInfo?.tokenId) return;
+  try {
+    window.localStorage.setItem(`wq_active_pass:${slug}`, JSON.stringify(passInfo));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function getActivePassForQueue(slug) {
+  if (!slug) return null;
+  try {
+    const raw = window.localStorage.getItem(`wq_active_pass:${slug}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearActivePassForQueue(slug) {
+  if (!slug) return;
+  try {
+    window.localStorage.removeItem(`wq_active_pass:${slug}`);
   } catch {
     // Ignore storage errors.
   }

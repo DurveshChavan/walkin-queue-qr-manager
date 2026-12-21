@@ -37,6 +37,7 @@ export default function DashboardPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const user = getStoredUser();
+  const isDemoAccount = user?.email?.toLowerCase() === 'demo@walkinqueue.dev';
 
   const [queues, setQueues] = useState([]);
   const [selectedSlug, setSelectedSlug] = useState(location.state?.initialSlug || '');
@@ -342,128 +343,132 @@ export default function DashboardPage() {
         )}
 
         <div className="dash-grid">
-          {/* Left Rail: Queue Selector & Create */}
-          <aside className="card">
-            <div className="card-header" style={{ marginBottom: '0.85rem' }}>
-              <div>
-                <h3>Counters</h3>
-                <p className="subtle">{queues.length} active desk{queues.length === 1 ? '' : 's'}</p>
+          {/* Left Column: Counters (max ~3 visible, scrollable) + Desk QR Pass below */}
+          <aside className="dash-left">
+            <div className="card">
+              <div className="card-header" style={{ marginBottom: '0.85rem' }}>
+                <div>
+                  <h3>Counters</h3>
+                  <p className="subtle">{queues.length} active desk{queues.length === 1 ? '' : 's'}</p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => setShowCreateForm((prev) => !prev)}
+                >
+                  <Plus size={14} />
+                  <span>{showCreateForm ? 'Close' : 'New'}</span>
+                </button>
               </div>
-              <button
-                type="button"
-                className="btn btn-sm btn-primary"
-                onClick={() => setShowCreateForm((prev) => !prev)}
-              >
-                <Plus size={14} />
-                <span>{showCreateForm ? 'Close' : 'New'}</span>
-              </button>
+
+              {showCreateForm && (
+                <form
+                  onSubmit={handleCreateQueue}
+                  style={{
+                    padding: '0.9rem',
+                    marginBottom: '1rem',
+                    background: 'var(--surface-muted)',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <div className="field">
+                    <label htmlFor="q-name">Counter Name</label>
+                    <input
+                      id="q-name"
+                      className="input"
+                      placeholder="Fee Counter #2"
+                      required
+                      minLength={2}
+                      value={createForm.name}
+                      onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="q-loc">Location (optional)</label>
+                    <input
+                      id="q-loc"
+                      className="input"
+                      placeholder="Admin Block, Room 104"
+                      value={createForm.locationLabel}
+                      onChange={(e) => setCreateForm((f) => ({ ...f, locationLabel: e.target.value }))}
+                    />
+                  </div>
+                  <div className="form-grid">
+                    <div className="field" style={{ marginBottom: '0.75rem' }}>
+                      <label htmlFor="q-cap">Max Cap</label>
+                      <input
+                        id="q-cap"
+                        className="input"
+                        type="number"
+                        min={1}
+                        max={500}
+                        required
+                        value={createForm.maxCapacity}
+                        onChange={(e) => setCreateForm((f) => ({ ...f, maxCapacity: e.target.value }))}
+                      />
+                    </div>
+                    <div className="field" style={{ marginBottom: '0.75rem' }}>
+                      <label htmlFor="q-grace">Grace (min)</label>
+                      <input
+                        id="q-grace"
+                        className="input"
+                        type="number"
+                        min={1}
+                        max={60}
+                        required
+                        value={createForm.graceMinutes}
+                        onChange={(e) => setCreateForm((f) => ({ ...f, graceMinutes: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+                  <button type="submit" className="btn btn-primary btn-block btn-sm" disabled={actionBusy === 'create'}>
+                    {actionBusy === 'create' ? 'Creating…' : 'Create Counter'}
+                  </button>
+                </form>
+              )}
+
+              {loadingQueues ? (
+                <p className="subtle">Loading counters…</p>
+              ) : queues.length === 0 ? (
+                <div className="empty-state" style={{ padding: '1.25rem 0.75rem' }}>
+                  <p style={{ fontSize: '0.86rem' }}>No counters yet. Create your first counter to generate a QR code.</p>
+                </div>
+              ) : (
+                <div className="queue-list">
+                  {queues.map((q) => (
+                    <button
+                      key={q.slug}
+                      type="button"
+                      className={`queue-item ${q.slug === selectedSlug ? 'active' : ''}`}
+                      onClick={() => {
+                        setSelectedSlug(q.slug);
+                        setShowEditForm(false);
+                      }}
+                    >
+                      <div className="queue-item-top">
+                        <span className="queue-item-name">{q.name}</span>
+                        <span className={`badge ${q.isOpen ? 'badge-open' : 'badge-closed'}`}>
+                          {q.isOpen ? 'Open' : 'Closed'}
+                        </span>
+                      </div>
+                      <div className="queue-item-meta">
+                        <span className="mono">/{q.slug}</span>
+                        <span className="mono">
+                          {q.activeCount}/{q.maxCapacity}
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
-            {showCreateForm && (
-              <form
-                onSubmit={handleCreateQueue}
-                style={{
-                  padding: '0.9rem',
-                  marginBottom: '1rem',
-                  background: 'var(--surface-muted)',
-                  borderRadius: 'var(--radius-sm)',
-                  border: '1px solid var(--border)',
-                }}
-              >
-                <div className="field">
-                  <label htmlFor="q-name">Counter Name</label>
-                  <input
-                    id="q-name"
-                    className="input"
-                    placeholder="Fee Counter #2"
-                    required
-                    minLength={2}
-                    value={createForm.name}
-                    onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))}
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="q-loc">Location (optional)</label>
-                  <input
-                    id="q-loc"
-                    className="input"
-                    placeholder="Admin Block, Room 104"
-                    value={createForm.locationLabel}
-                    onChange={(e) => setCreateForm((f) => ({ ...f, locationLabel: e.target.value }))}
-                  />
-                </div>
-                <div className="form-grid">
-                  <div className="field" style={{ marginBottom: '0.75rem' }}>
-                    <label htmlFor="q-cap">Max Cap</label>
-                    <input
-                      id="q-cap"
-                      className="input"
-                      type="number"
-                      min={1}
-                      max={500}
-                      required
-                      value={createForm.maxCapacity}
-                      onChange={(e) => setCreateForm((f) => ({ ...f, maxCapacity: e.target.value }))}
-                    />
-                  </div>
-                  <div className="field" style={{ marginBottom: '0.75rem' }}>
-                    <label htmlFor="q-grace">Grace (min)</label>
-                    <input
-                      id="q-grace"
-                      className="input"
-                      type="number"
-                      min={1}
-                      max={60}
-                      required
-                      value={createForm.graceMinutes}
-                      onChange={(e) => setCreateForm((f) => ({ ...f, graceMinutes: e.target.value }))}
-                    />
-                  </div>
-                </div>
-                <button type="submit" className="btn btn-primary btn-block btn-sm" disabled={actionBusy === 'create'}>
-                  {actionBusy === 'create' ? 'Creating…' : 'Create Counter'}
-                </button>
-              </form>
-            )}
-
-            {loadingQueues ? (
-              <p className="subtle">Loading counters…</p>
-            ) : queues.length === 0 ? (
-              <div className="empty-state" style={{ padding: '1.25rem 0.75rem' }}>
-                <p style={{ fontSize: '0.86rem' }}>No counters yet. Create your first counter to generate a QR code.</p>
-              </div>
-            ) : (
-              <div className="queue-list">
-                {queues.map((q) => (
-                  <button
-                    key={q.slug}
-                    type="button"
-                    className={`queue-item ${q.slug === selectedSlug ? 'active' : ''}`}
-                    onClick={() => {
-                      setSelectedSlug(q.slug);
-                      setShowEditForm(false);
-                    }}
-                  >
-                    <div className="queue-item-top">
-                      <span className="queue-item-name">{q.name}</span>
-                      <span className={`badge ${q.isOpen ? 'badge-open' : 'badge-closed'}`}>
-                        {q.isOpen ? 'Open' : 'Closed'}
-                      </span>
-                    </div>
-                    <div className="queue-item-meta">
-                      <span className="mono">/{q.slug}</span>
-                      <span className="mono">
-                        {q.activeCount}/{q.maxCapacity}
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
+            {selectedQueue && <QrCodeCard queue={selectedQueue} />}
           </aside>
 
-          {/* Main Operational Pane */}
-          <main>
+          {/* Center Column: Counter Header -> Live Queue Board -> Recent Closed Passes */}
+          <main className="dash-center">
             {!selectedQueue ? (
               <section className="card empty-state" style={{ padding: '3rem 1.5rem' }}>
                 <h2>Select or create a service counter</h2>
@@ -473,43 +478,46 @@ export default function DashboardPage() {
               </section>
             ) : (
               <>
-                <section className="card" style={{ marginBottom: '1.15rem' }}>
-                  <div className="control-banner">
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                        <h2>{selectedQueue.name}</h2>
-                        <span className={`badge ${selectedQueue.isOpen ? 'badge-open' : 'badge-closed'}`}>
-                          <span className="badge-dot" />
-                          {selectedQueue.isOpen ? 'Accepting Walk-Ins' : 'Closed'}
-                        </span>
-                      </div>
-                      <p className="subtle" style={{ marginTop: '0.3rem' }}>
-                        {selectedQueue.locationLabel || 'Walk-in desk'} · Grace window:{' '}
-                        <strong>{selectedQueue.graceMinutes} min</strong> · Capacity:{' '}
+                <section className="card">
+                  <div className="counter-header-top">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                      <h2>{selectedQueue.name}</h2>
+                      <span className={`badge ${selectedQueue.isOpen ? 'badge-open' : 'badge-closed'}`}>
+                        <span className="badge-dot" />
+                        {selectedQueue.isOpen ? 'Accepting Walk-Ins' : 'Closed'}
+                      </span>
+                    </div>
+
+                    <div className="counter-meta-corner">
+                      <span>{selectedQueue.locationLabel || 'Walk-in desk'}</span>
+                      <span>
+                        Grace: <strong>{selectedQueue.graceMinutes} min</strong> · Capacity:{' '}
                         <strong className="mono">
                           {selectedQueue.activeCount} / {selectedQueue.maxCapacity}
                         </strong>
-                      </p>
+                      </span>
                     </div>
+                  </div>
 
-                    <div className="action-bar">
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={handleToggleOpen}
-                        disabled={actionBusy === 'toggle'}
-                      >
-                        {selectedQueue.isOpen ? <PauseCircle size={15} /> : <PlayCircle size={15} />}
-                        <span>{selectedQueue.isOpen ? 'Pause Queue' : 'Reopen Queue'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={() => setShowEditForm((prev) => !prev)}
-                      >
-                        <Settings size={15} />
-                        <span>Limits</span>
-                      </button>
+                  <div className="action-bar" style={{ marginBottom: '0.9rem' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={handleToggleOpen}
+                      disabled={actionBusy === 'toggle'}
+                    >
+                      {selectedQueue.isOpen ? <PauseCircle size={15} /> : <PlayCircle size={15} />}
+                      <span>{selectedQueue.isOpen ? 'Pause Queue' : 'Reopen Queue'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setShowEditForm((prev) => !prev)}
+                    >
+                      <Settings size={15} />
+                      <span>Limits</span>
+                    </button>
+                    {isDemoAccount && (
                       <button
                         type="button"
                         className="btn btn-sm"
@@ -519,16 +527,16 @@ export default function DashboardPage() {
                         <UserPlus size={15} />
                         <span>{actionBusy === 'simulate' ? 'Simulating…' : 'Simulate 5 Walk-Ins'}</span>
                       </button>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={handleCallNext}
-                        disabled={actionBusy === 'next' || waitingTokens.length === 0}
-                      >
-                        <BellRing size={15} />
-                        <span>{actionBusy === 'next' ? 'Calling…' : 'Call Next'}</span>
-                      </button>
-                    </div>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={handleCallNext}
+                      disabled={actionBusy === 'next' || waitingTokens.length === 0}
+                    >
+                      <BellRing size={15} />
+                      <span>{actionBusy === 'next' ? 'Calling…' : 'Call Next'}</span>
+                    </button>
                   </div>
 
                   <div className="meter-track" aria-label="Queue capacity usage">
@@ -584,159 +592,159 @@ export default function DashboardPage() {
                   )}
                 </section>
 
-                <AnalyticsStrip analytics={analytics} />
-
-                <div className="dash-split">
-                  <section className="card">
-                    <div className="card-header">
-                      <div>
-                        <h3>Live Queue Board</h3>
-                        <p className="subtle">
-                          {loadingDetail
-                            ? 'Updating…'
-                            : `${calledTokens.length} called · ${servingTokens.length} serving · ${waitingTokens.length} waiting`}
-                        </p>
-                      </div>
+                <section className="card">
+                  <div className="card-header">
+                    <div>
+                      <h3>Live Queue Board</h3>
+                      <p className="subtle">
+                        {loadingDetail
+                          ? 'Updating…'
+                          : `${calledTokens.length} called · ${servingTokens.length} serving · ${waitingTokens.length} waiting`}
+                      </p>
                     </div>
+                  </div>
 
-                    {(calledTokens.length > 0 || servingTokens.length > 0) && (
-                      <div className="spotlight-grid">
-                        {[...servingTokens, ...calledTokens].map((tok) => {
-                          const isCalled = tok.status === 'CALLED';
-                          return (
-                            <div
-                              key={tok.id}
-                              className={`spotlight-card ${isCalled ? 'called' : 'serving'}`}
-                            >
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <span className="spotlight-token-num">#{tok.tokenNumber}</span>
-                                <span className={`badge ${isCalled ? 'badge-called' : 'badge-serving'}`}>
-                                  {tok.status}
-                                </span>
+                  {(calledTokens.length > 0 || servingTokens.length > 0) && (
+                    <div className="spotlight-grid">
+                      {[...servingTokens, ...calledTokens].map((tok) => {
+                        const isCalled = tok.status === 'CALLED';
+                        return (
+                          <div
+                            key={tok.id}
+                            className={`spotlight-card ${isCalled ? 'called' : 'serving'}`}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <span className="spotlight-token-num">#{tok.tokenNumber}</span>
+                              <span className={`badge ${isCalled ? 'badge-called' : 'badge-serving'}`}>
+                                {tok.status}
+                              </span>
+                            </div>
+                            <div>
+                              <div style={{ fontWeight: 700 }}>{tok.visitorName}</div>
+                              {tok.visitorNote && <div className="subtle">{tok.visitorNote}</div>}
+                            </div>
+                            {isCalled && (
+                              <div
+                                className="mono"
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '0.35rem',
+                                  fontSize: '0.84rem',
+                                  fontWeight: 700,
+                                  color: 'var(--amber)',
+                                }}
+                              >
+                                <Clock size={14} />
+                                <span>Expires in {formatCountdown(tok.checkInExpiresAt, nowMs)}</span>
                               </div>
-                              <div>
-                                <div style={{ fontWeight: 700 }}>{tok.visitorName}</div>
-                                {tok.visitorNote && <div className="subtle">{tok.visitorNote}</div>}
-                              </div>
-                              {isCalled && (
-                                <div
-                                  className="mono"
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '0.35rem',
-                                    fontSize: '0.84rem',
-                                    fontWeight: 700,
-                                    color: 'var(--amber)',
-                                  }}
-                                >
-                                  <Clock size={14} />
-                                  <span>Expires in {formatCountdown(tok.checkInExpiresAt, nowMs)}</span>
-                                </div>
-                              )}
-                              <div className="action-bar">
-                                {isCalled ? (
-                                  <>
-                                    <button
-                                      type="button"
-                                      className="btn btn-primary btn-sm"
-                                      disabled={actionBusy === `token-${tok.id}`}
-                                      onClick={() =>
-                                        handleTransition(
-                                          tok.id,
-                                          'SERVING',
-                                          `Token #${tok.tokenNumber} is now being served.`
-                                        )
-                                      }
-                                    >
-                                      <CheckCircle2 size={14} />
-                                      <span>Start Serving</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="btn btn-danger btn-sm"
-                                      disabled={actionBusy === `token-${tok.id}`}
-                                      onClick={() =>
-                                        handleTransition(
-                                          tok.id,
-                                          'EXPIRED',
-                                          `Token #${tok.tokenNumber} marked expired (no-show).`
-                                        )
-                                      }
-                                    >
-                                      <XCircle size={14} />
-                                      <span>Mark Expired</span>
-                                    </button>
-                                  </>
-                                ) : (
+                            )}
+                            <div className="action-bar">
+                              {isCalled ? (
+                                <>
                                   <button
                                     type="button"
-                                    className="btn btn-dark btn-sm"
+                                    className="btn btn-primary btn-sm"
                                     disabled={actionBusy === `token-${tok.id}`}
                                     onClick={() =>
                                       handleTransition(
                                         tok.id,
-                                        'COMPLETED',
-                                        `Token #${tok.tokenNumber} completed.`
+                                        'SERVING',
+                                        `Token #${tok.tokenNumber} is now being served.`
                                       )
                                     }
                                   >
                                     <CheckCircle2 size={14} />
-                                    <span>Complete</span>
+                                    <span>Start Serving</span>
                                   </button>
-                                )}
-                              </div>
+                                  <button
+                                    type="button"
+                                    className="btn btn-danger btn-sm"
+                                    disabled={actionBusy === `token-${tok.id}`}
+                                    onClick={() =>
+                                      handleTransition(
+                                        tok.id,
+                                        'EXPIRED',
+                                        `Token #${tok.tokenNumber} marked expired (no-show).`
+                                      )
+                                    }
+                                  >
+                                    <XCircle size={14} />
+                                    <span>Mark Expired</span>
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="btn btn-dark btn-sm"
+                                  disabled={actionBusy === `token-${tok.id}`}
+                                  onClick={() =>
+                                    handleTransition(
+                                      tok.id,
+                                      'COMPLETED',
+                                      `Token #${tok.tokenNumber} completed.`
+                                    )
+                                  }
+                                >
+                                  <CheckCircle2 size={14} />
+                                  <span>Complete</span>
+                                </button>
+                              )}
                             </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
 
-                    <h4 style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', marginBottom: '0.55rem' }}>
-                      Waiting Line ({waitingTokens.length})
-                    </h4>
+                  <h4 style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)', marginBottom: '0.55rem' }}>
+                    Waiting Line ({waitingTokens.length})
+                  </h4>
 
-                    {waitingTokens.length === 0 ? (
-                      <div className="empty-state" style={{ padding: '1.5rem 1rem' }}>
-                        <p style={{ fontSize: '0.88rem' }}>
-                          No visitors waiting right now. Click <strong>Simulate 5 Walk-Ins</strong> or share the QR code.
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="table-wrap">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>Token</th>
-                              <th>Visitor</th>
-                              <th>Note</th>
-                              <th>Joined</th>
+                  {waitingTokens.length === 0 ? (
+                    <div className="empty-state" style={{ padding: '1.5rem 1rem' }}>
+                      <p style={{ fontSize: '0.88rem' }}>
+                        {isDemoAccount ? (
+                          <>
+                            No visitors waiting right now. Click <strong>Simulate 5 Walk-Ins</strong> or share the QR code.
+                          </>
+                        ) : (
+                          'No visitors waiting right now. Share the Desk QR Pass to invite walk-ins.'
+                        )}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Token</th>
+                            <th>Visitor</th>
+                            <th>Note</th>
+                            <th>Joined</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {waitingTokens.map((tok) => (
+                            <tr key={tok.id}>
+                              <td className="mono" style={{ fontWeight: 700 }}>
+                                #{tok.tokenNumber}
+                              </td>
+                              <td style={{ fontWeight: 600 }}>{tok.visitorName}</td>
+                              <td className="subtle">{tok.visitorNote || '—'}</td>
+                              <td className="mono subtle">
+                                {new Date(tok.issuedAt).toLocaleTimeString([], {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </td>
                             </tr>
-                          </thead>
-                          <tbody>
-                            {waitingTokens.map((tok) => (
-                              <tr key={tok.id}>
-                                <td className="mono" style={{ fontWeight: 700 }}>
-                                  #{tok.tokenNumber}
-                                </td>
-                                <td style={{ fontWeight: 600 }}>{tok.visitorName}</td>
-                                <td className="subtle">{tok.visitorNote || '—'}</td>
-                                <td className="mono subtle">
-                                  {new Date(tok.issuedAt).toLocaleTimeString([], {
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </section>
-
-                  <QrCodeCard queue={selectedQueue} />
-                </div>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
 
                 {recentClosed.length > 0 && (
                   <section className="card">
@@ -784,6 +792,11 @@ export default function DashboardPage() {
               </>
             )}
           </main>
+
+          {/* Right Column: Vertically Stacked Analytics Metrics */}
+          <aside className="dash-right">
+            {selectedQueue && analytics && <AnalyticsStrip analytics={analytics} stacked />}
+          </aside>
         </div>
       </div>
     </>

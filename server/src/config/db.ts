@@ -1,21 +1,30 @@
-import mongoose from 'mongoose';
+import mongoose, { type Mongoose } from 'mongoose';
 import { env } from './env.js';
 import { AppError } from '../utils/AppError.js';
 
 const SERVER_SELECTION_TIMEOUT_MS = 3000;
 const DB_RETRY_COOLDOWN_MS = 5000;
 
-let cached = globalThis.__mongooseCache;
-if (!cached) {
-  cached = globalThis.__mongooseCache = {
-    conn: null,
-    promise: null,
-    listenersBound: false,
-    lastFailureAt: 0,
-  };
+interface MongooseCache {
+  conn: Mongoose | null;
+  promise: Promise<Mongoose> | null;
+  listenersBound: boolean;
+  lastFailureAt: number;
 }
 
-function ensureDisconnectListeners() {
+declare global {
+  var __mongooseCache: MongooseCache | undefined;
+}
+
+let cached: MongooseCache = globalThis.__mongooseCache ?? {
+  conn: null,
+  promise: null,
+  listenersBound: false,
+  lastFailureAt: 0,
+};
+globalThis.__mongooseCache = cached;
+
+function ensureDisconnectListeners(): void {
   if (cached.listenersBound) {
     return;
   }
@@ -29,7 +38,7 @@ function ensureDisconnectListeners() {
   });
 }
 
-export async function connectDB() {
+export async function connectDB(): Promise<Mongoose> {
   ensureDisconnectListeners();
 
   const { readyState } = mongoose.connection;
@@ -65,7 +74,7 @@ export async function connectDB() {
         cached.conn = mongooseInstance;
         return mongooseInstance;
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         cached.lastFailureAt = Date.now();
         cached.promise = null;
         cached.conn = null;

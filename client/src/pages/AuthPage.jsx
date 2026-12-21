@@ -74,22 +74,6 @@ export default function AuthPage() {
             live numbered passes, capacity-safe token issuance, and automatic check-in grace expiry.
           </p>
 
-          <div className="hero-demo-cta">
-            <div>
-              <strong>Evaluating this app?</strong>
-              <span>Jump straight into a pre-seeded clinic counter with 1 click.</span>
-            </div>
-            <button
-              type="button"
-              className="btn btn-amber btn-lg"
-              onClick={handleDemoLogin}
-              disabled={demoBusy || busy}
-            >
-              <Sparkles size={17} />
-              <span>{demoBusy ? 'Launching Demo…' : 'Try Demo Organizer (1-Click)'}</span>
-            </button>
-          </div>
-
           <div className="feature-strip">
             <div className="feature-mini">
               <ShieldCheck size={16} color="var(--accent)" style={{ marginBottom: '0.35rem' }} />

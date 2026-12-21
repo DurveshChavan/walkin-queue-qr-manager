@@ -25,7 +25,7 @@ const originListSchema = z
   .refine(
     (origins) =>
       origins.every((origin) => {
-        if (origin.includes('*')) return false;
+        if (origin.includes('*') || origin === 'null') return false;
         try {
           const parsed = new URL(origin);
           const isHttp = parsed.protocol === 'http:' || parsed.protocol === 'https:';
@@ -37,13 +37,19 @@ const originListSchema = z
         }
       }),
     {
-      message: 'CLIENT_ORIGIN entries must be valid http(s) origins without wildcards, paths, or credentials',
+      message:
+        'CLIENT_ORIGIN entries must be valid http(s) origins without wildcards, paths, or credentials',
     }
   )
   .transform((origins) => [...new Set(origins.map((origin) => new URL(origin).origin))]);
 
+export type NodeEnv = 'development' | 'test' | 'production';
+
 export const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  NODE_ENV: z.preprocess(
+    (val) => (typeof val === 'string' ? val.trim() : val),
+    z.enum(['development', 'test', 'production']).default('development')
+  ),
   PORT: z.coerce.number().int().positive('PORT must be a positive integer').default(5000),
   MONGO_URI: z
     .string()
@@ -67,7 +73,16 @@ if (!parsed.success) {
   process.exit(1);
 }
 
-export const env = Object.freeze({
+export interface ServerEnv {
+  readonly NODE_ENV: NodeEnv;
+  readonly PORT: number;
+  readonly MONGO_URI: string;
+  readonly JWT_SECRET: string;
+  readonly CLIENT_ORIGIN: string;
+  readonly CLIENT_ORIGINS: readonly string[];
+}
+
+export const env: ServerEnv = Object.freeze({
   NODE_ENV: parsed.data.NODE_ENV,
   PORT: parsed.data.PORT,
   MONGO_URI: parsed.data.MONGO_URI,

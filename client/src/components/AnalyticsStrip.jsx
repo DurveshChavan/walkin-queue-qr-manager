@@ -1,14 +1,14 @@
 import { BarChart3 } from 'lucide-react';
 
-export default function AnalyticsStrip({ analytics }) {
+export default function AnalyticsStrip({ analytics, stacked = false }) {
   if (!analytics) return null;
 
   const volume = analytics.hourlyVolume || [];
   const maxVolume = Math.max(1, ...volume.map((item) => item.count));
 
   return (
-    <div style={{ marginBottom: '1.15rem' }}>
-      <div className="stats-grid">
+    <div>
+      <div className={`stats-grid ${stacked ? 'stacked' : ''}`}>
         <div className="stat-card">
           <div className="stat-label">Avg Wait (Last 10)</div>
           <div className="stat-value">{analytics.rollingAvgWaitMinutes}m</div>

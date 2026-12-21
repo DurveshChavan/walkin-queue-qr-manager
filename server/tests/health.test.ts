@@ -22,18 +22,22 @@ describe('Server foundation', () => {
     expect(typeof res.body.uptimeSeconds).toBe('number');
   });
 
-  it('rejects disallowed CORS origins with 403', async () => {
-    const res = await request(app)
+  it('rejects disallowed CORS origins and literal null origin with 403', async () => {
+    const evilRes = await request(app)
       .get('/api/health')
       .set('Origin', 'https://evil.example.com');
 
-    expect(res.status).toBe(403);
-    expect(res.body).toEqual({
+    expect(evilRes.status).toBe(403);
+    expect(evilRes.body).toEqual({
       error: {
         code: 'CORS_FORBIDDEN',
         message: 'Origin not allowed by CORS',
       },
     });
+
+    const nullOriginRes = await request(app).get('/api/health').set('Origin', 'null');
+    expect(nullOriginRes.status).toBe(403);
+    expect(nullOriginRes.body.error.code).toBe('CORS_FORBIDDEN');
   });
 
   it('returns uniform 404 JSON for unknown routes', async () => {
@@ -66,7 +70,10 @@ describe('Server foundation', () => {
     });
 
     testApp.get('/duplicate', () => {
-      const err = new Error('E11000 duplicate key error');
+      const err = new Error('E11000 duplicate key error') as Error & {
+        code?: number;
+        keyValue?: Record<string, string>;
+      };
       err.code = 11000;
       err.keyValue = { slug: 'front-desk' };
       throw err;

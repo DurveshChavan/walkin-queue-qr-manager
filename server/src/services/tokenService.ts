@@ -1,18 +1,29 @@
 import crypto from 'node:crypto';
+import type { Types } from 'mongoose';
 import Queue from '../models/Queue.js';
-import Token from '../models/Token.js';
+import Token, { type IToken, type TokenStatus } from '../models/Token.js';
 import { AppError } from '../utils/AppError.js';
+import type { AuthUser } from '../types/express.js';
+import type { JoinQueueInput, UpdateTokenStatusInput } from '../schemas/queueSchemas.js';
 
-export const ALLOWED_TRANSITIONS = Object.freeze({
-  WAITING: ['CALLED', 'CANCELLED'],
-  CALLED: ['SERVING', 'EXPIRED'],
-  SERVING: ['COMPLETED'],
-  COMPLETED: [],
-  EXPIRED: [],
-  CANCELLED: [],
-});
+export const DEMO_USER_EMAIL = 'demo@walkinqueue.dev';
 
-const SIMULATED_VISITORS = [
+export const ALLOWED_TRANSITIONS: Readonly<Record<TokenStatus, readonly TokenStatus[]>> =
+  Object.freeze({
+    WAITING: ['CALLED', 'CANCELLED'],
+    CALLED: ['SERVING', 'EXPIRED'],
+    SERVING: ['COMPLETED'],
+    COMPLETED: [],
+    EXPIRED: [],
+    CANCELLED: [],
+  });
+
+interface SimulatedVisitor {
+  readonly visitorName: string;
+  readonly visitorNote: string;
+}
+
+const SIMULATED_VISITORS: readonly SimulatedVisitor[] = [
   { visitorName: 'Aarav Patel', visitorNote: 'General consultation' },
   { visitorName: 'Diya Sharma', visitorNote: 'Follow-up visit' },
   { visitorName: 'Rohan Verma', visitorNote: 'Lab report review' },
@@ -23,7 +34,23 @@ const SIMULATED_VISITORS = [
   { visitorName: 'Priya Desai', visitorNote: 'Quick document sign-off' },
 ];
 
-function safeSecretEqual(provided, expected) {
+export interface SerializedToken {
+  id: string;
+  queueId: string;
+  tokenNumber: number;
+  visitorName: string;
+  visitorNote: string;
+  status: TokenStatus;
+  issuedAt: Date;
+  calledAt: Date | null;
+  checkInExpiresAt: Date | null;
+  servedAt: Date | null;
+  completedAt: Date | null;
+  closedAt: Date | null;
+  publicSecret?: string;
+}
+
+function safeSecretEqual(provided: unknown, expected: unknown): boolean {
   if (typeof provided !== 'string' || typeof expected !== 'string') {
     return false;
   }
@@ -35,8 +62,8 @@ function safeSecretEqual(provided, expected) {
   return crypto.timingSafeEqual(a, b);
 }
 
-function serializeToken(token, { includeSecret = false } = {}) {
-  const data = {
+function serializeToken(token: IToken, { includeSecret = false } = {}): SerializedToken {
+  const data: SerializedToken = {
     id: token._id.toString(),
     queueId: token.queueId.toString(),
     tokenNumber: token.tokenNumber,
@@ -58,7 +85,7 @@ function serializeToken(token, { includeSecret = false } = {}) {
   return data;
 }
 
-export async function decrementActiveCount(queueId, amount = 1) {
+export async function decrementActiveCount(queueId: Types.ObjectId, amount = 1): Promise<void> {
   const updated = await Queue.findOneAndUpdate(
     { _id: queueId, activeCount: { $gte: amount } },
     { $inc: { activeCount: -amount } },
@@ -66,11 +93,17 @@ export async function decrementActiveCount(queueId, amount = 1) {
   );
 
   if (!updated) {
-    await Queue.updateOne({ _id: queueId, activeCount: { $lt: amount } }, { $set: { activeCount: 0 } });
+    await Queue.updateOne(
+      { _id: queueId, activeCount: { $lt: amount } },
+      { $set: { activeCount: 0 } }
+    );
   }
 }
 
-export async function expireOverdueCalledTokens(queueId, now = new Date()) {
+export async function expireOverdueCalledTokens(
+  queueId: Types.ObjectId,
+  now: Date = new Date()
+): Promise<number> {
   const overdueTokens = await Token.find({
     queueId,
     status: 'CALLED',
@@ -106,7 +139,7 @@ export async function expireOverdueCalledTokens(queueId, now = new Date()) {
   return expiredCount;
 }
 
-export async function issueToken(slug, { visitorName, visitorNote = '' }) {
+export async function issueToken(slug: string, { visitorName, visitorNote = '' }: JoinQueueInput) {
   const normalizedSlug = slug.trim().toLowerCase();
 
   const updatedQueue = await Queue.findOneAndUpdate(
@@ -122,12 +155,18 @@ export async function issueToken(slug, { visitorName, visitorNote = '' }) {
   );
 
   if (!updatedQueue) {
-    const existing = await Queue.findOne({ slug: normalizedSlug }).select('isOpen activeCount maxCapacity').lean();
+    const existing = await Queue.findOne({ slug: normalizedSlug })
+      .select('isOpen activeCount maxCapacity')
+      .lean();
     if (!existing) {
       throw new AppError(404, 'Queue not found', 'QUEUE_NOT_FOUND');
     }
     if (!existing.isOpen) {
-      throw new AppError(409, 'This queue is currently closed and not accepting new tokens', 'QUEUE_CLOSED');
+      throw new AppError(
+        409,
+        'This queue is currently closed and not accepting new tokens',
+        'QUEUE_CLOSED'
+      );
     }
     throw new AppError(409, 'This queue has reached its maximum capacity', 'QUEUE_FULL');
   }
@@ -135,7 +174,7 @@ export async function issueToken(slug, { visitorName, visitorNote = '' }) {
   const now = new Date();
   const publicSecret = crypto.randomBytes(16).toString('hex');
 
-  let token;
+  let token: IToken;
   try {
     token = await Token.create({
       queueId: updatedQueue._id,
@@ -170,14 +209,13 @@ export async function issueToken(slug, { visitorName, visitorNote = '' }) {
   };
 }
 
-export async function getTokenPass(tokenId) {
+export async function getTokenPass(tokenId: string) {
   const now = new Date();
   let token = await Token.findById(tokenId);
   if (!token) {
     throw new AppError(404, 'Token not found', 'TOKEN_NOT_FOUND');
   }
 
-  // Query-time expiry guard: expire overdue CALLED token immediately rather than waiting for TTL sweep.
   if (token.status === 'CALLED' && token.checkInExpiresAt && token.checkInExpiresAt <= now) {
     const expired = await Token.findOneAndUpdate(
       {
@@ -239,7 +277,7 @@ export async function getTokenPass(tokenId) {
   };
 }
 
-export async function callNextToken(ownerId, slug) {
+export async function callNextToken(ownerId: string, slug: string) {
   const normalizedSlug = slug.trim().toLowerCase();
   const queue = await Queue.findOne({ slug: normalizedSlug });
   if (!queue) {
@@ -279,7 +317,11 @@ export async function callNextToken(ownerId, slug) {
   };
 }
 
-export async function transitionTokenStatus(tokenId, { status: targetStatus, publicSecret }, user) {
+export async function transitionTokenStatus(
+  tokenId: string,
+  { status: targetStatus, publicSecret }: UpdateTokenStatusInput,
+  user: AuthUser | null | undefined
+) {
   const now = new Date();
   const token = await Token.findById(tokenId);
   if (!token) {
@@ -299,7 +341,11 @@ export async function transitionTokenStatus(tokenId, { status: targetStatus, pub
 
     if (!isOwner && !secretMatches) {
       if (!user && !hasSecret) {
-        throw new AppError(401, 'Owner authentication or matching publicSecret is required to cancel', 'UNAUTHORIZED');
+        throw new AppError(
+          401,
+          'Owner authentication or matching publicSecret is required to cancel',
+          'UNAUTHORIZED'
+        );
       }
       throw new AppError(403, 'Not authorized to cancel this token', 'FORBIDDEN');
     }
@@ -308,12 +354,20 @@ export async function transitionTokenStatus(tokenId, { status: targetStatus, pub
       throw new AppError(401, 'Authentication required', 'UNAUTHORIZED');
     }
     if (!isOwner) {
-      throw new AppError(403, 'You do not have permission to modify tokens in this queue', 'FORBIDDEN');
+      throw new AppError(
+        403,
+        'You do not have permission to modify tokens in this queue',
+        'FORBIDDEN'
+      );
     }
   }
 
-  // Enforce query-time grace expiry before allowing check-in (CALLED -> SERVING).
-  if (token.status === 'CALLED' && token.checkInExpiresAt && token.checkInExpiresAt <= now && targetStatus === 'SERVING') {
+  if (
+    token.status === 'CALLED' &&
+    token.checkInExpiresAt &&
+    token.checkInExpiresAt <= now &&
+    targetStatus === 'SERVING'
+  ) {
     const expired = await Token.findOneAndUpdate(
       {
         _id: token._id,
@@ -340,7 +394,7 @@ export async function transitionTokenStatus(tokenId, { status: targetStatus, pub
     );
   }
 
-  const updateSet = { status: targetStatus };
+  const updateSet: Partial<IToken> = { status: targetStatus };
   let isTerminal = false;
 
   if (targetStatus === 'CALLED') {
@@ -366,7 +420,11 @@ export async function transitionTokenStatus(tokenId, { status: targetStatus, pub
   );
 
   if (!updatedToken) {
-    throw new AppError(409, 'Token state changed concurrently. Please refresh and retry.', 'STATE_CONFLICT');
+    throw new AppError(
+      409,
+      'Token state changed concurrently. Please refresh and retry.',
+      'STATE_CONFLICT'
+    );
   }
 
   if (isTerminal) {
@@ -378,27 +436,37 @@ export async function transitionTokenStatus(tokenId, { status: targetStatus, pub
   };
 }
 
-export async function simulateWalkIns(ownerId, slug, count = 5) {
+export async function simulateWalkIns(user: AuthUser, slug: string, count = 5) {
+  if (user.email.trim().toLowerCase() !== DEMO_USER_EMAIL) {
+    throw new AppError(
+      403,
+      'Walk-in simulation is only available in the Demo Organizer workspace',
+      'DEMO_ONLY'
+    );
+  }
+
   const normalizedSlug = slug.trim().toLowerCase();
-  const queue = await Queue.findOne({ slug: normalizedSlug }).select('ownerId lastTokenNumber isOpen').lean();
+  const queue = await Queue.findOne({ slug: normalizedSlug })
+    .select('ownerId lastTokenNumber isOpen')
+    .lean();
   if (!queue) {
     throw new AppError(404, 'Queue not found', 'QUEUE_NOT_FOUND');
   }
-  if (queue.ownerId.toString() !== ownerId) {
+  if (queue.ownerId.toString() !== user.id) {
     throw new AppError(403, 'You do not have permission to manage this queue', 'FORBIDDEN');
   }
 
   const safeCount = Math.min(Math.max(1, count), 5);
   const startIdx = queue.lastTokenNumber % SIMULATED_VISITORS.length;
-  const created = [];
-  let stopReason = null;
+  const created: SerializedToken[] = [];
+  let stopReason: string | null = null;
 
   for (let i = 0; i < safeCount; i += 1) {
     const template = SIMULATED_VISITORS[(startIdx + i) % SIMULATED_VISITORS.length];
     try {
       const issued = await issueToken(normalizedSlug, template);
       created.push(issued.token);
-    } catch (err) {
+    } catch (err: unknown) {
       if (err instanceof AppError && err.statusCode === 409) {
         if (created.length === 0) {
           throw err;

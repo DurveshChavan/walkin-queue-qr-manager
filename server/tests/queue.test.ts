@@ -13,7 +13,7 @@ process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test_jwt_secret_at_least_16_chars';
 process.env.CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
 
-function deriveIsolatedTestUri(rawUri) {
+function deriveIsolatedTestUri(rawUri: string | undefined): string | null {
   if (!rawUri) return null;
   try {
     const parsed = new URL(rawUri);
@@ -33,16 +33,15 @@ const { Queue } = await import('../src/models/Queue.js');
 const { Token } = await import('../src/models/Token.js');
 
 describe.runIf(hasAtlasUri)('Queue & Token end-to-end integration tests (real MongoDB)', () => {
-  let ownerA;
-  let ownerB;
-  let tokenA;
-  let tokenB;
+  let ownerA: { id: string };
+  let tokenA: string;
+  let tokenB: string;
 
   beforeAll(async () => {
     if (mongoose.connection.readyState !== 0) {
       await mongoose.disconnect();
     }
-    await mongoose.connect(TEST_MONGO_URI, {
+    await mongoose.connect(TEST_MONGO_URI as string, {
       maxPoolSize: 10,
       serverSelectionTimeoutMS: 8000,
     });
@@ -72,7 +71,6 @@ describe.runIf(hasAtlasUri)('Queue & Token end-to-end integration tests (real Mo
       email: 'beta@test.dev',
       password: 'PasswordBeta123',
     });
-    ownerB = regB.body.user;
     tokenB = regB.body.token;
   }, 15000);
 
@@ -114,7 +112,7 @@ describe.runIf(hasAtlasUri)('Queue & Token end-to-end integration tests (real Mo
       .post('/api/queues')
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ name: 'Private Desk', maxCapacity: 5, graceMinutes: 5 });
-    const slug = created.body.queue.slug;
+    const slug = created.body.queue.slug as string;
 
     const noAuthNext = await request(app).patch(`/api/queues/${slug}/next`);
     expect(noAuthNext.status).toBe(401);
@@ -134,6 +132,13 @@ describe.runIf(hasAtlasUri)('Queue & Token end-to-end integration tests (real Mo
       .set('Authorization', `Bearer ${tokenB}`)
       .send({});
     expect(nonOwnerSimulate.status).toBe(403);
+
+    const regularOwnerSimulate = await request(app)
+      .post(`/api/queues/${slug}/simulate`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({});
+    expect(regularOwnerSimulate.status).toBe(403);
+    expect(regularOwnerSimulate.body.error.code).toBe('DEMO_ONLY');
   });
 
   it('4. Concurrency Race Test: 8 simultaneous joins on maxCapacity 5 yield exactly 5x 201 ([1..5]) and 3x 409', async () => {
@@ -141,7 +146,7 @@ describe.runIf(hasAtlasUri)('Queue & Token end-to-end integration tests (real Mo
       .post('/api/queues')
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ name: 'Race Desk', maxCapacity: 5, graceMinutes: 5 });
-    const slug = created.body.queue.slug;
+    const slug = created.body.queue.slug as string;
 
     const responses = await Promise.all(
       Array.from({ length: 8 }, (_, idx) =>
@@ -158,12 +163,14 @@ describe.runIf(hasAtlasUri)('Queue & Token end-to-end integration tests (real Mo
     expect(conflicted).toHaveLength(3);
     expect(conflicted.every((r) => r.body.error.code === 'QUEUE_FULL')).toBe(true);
 
-    const numbers = succeeded.map((r) => r.body.token.tokenNumber).sort((a, b) => a - b);
+    const numbers = succeeded
+      .map((r) => r.body.token.tokenNumber as number)
+      .sort((a, b) => a - b);
     expect(numbers).toEqual([1, 2, 3, 4, 5]);
 
     const queueInDb = await Queue.findOne({ slug }).lean();
-    expect(queueInDb.activeCount).toBe(5);
-    expect(queueInDb.lastTokenNumber).toBe(5);
+    expect(queueInDb?.activeCount).toBe(5);
+    expect(queueInDb?.lastTokenNumber).toBe(5);
   }, 20000);
 
   it('5. State machine rejects illegal jumps (409), enforces visitor publicSecret, and never leaks secret', async () => {
@@ -171,17 +178,16 @@ describe.runIf(hasAtlasUri)('Queue & Token end-to-end integration tests (real Mo
       .post('/api/queues')
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ name: 'State Desk', maxCapacity: 5, graceMinutes: 5 });
-    const slug = created.body.queue.slug;
+    const slug = created.body.queue.slug as string;
 
     const joinRes = await request(app)
       .post(`/api/queues/${slug}/tokens`)
       .send({ visitorName: 'Maya' });
     expect(joinRes.status).toBe(201);
-    const tokenId = joinRes.body.token.id;
-    const secret = joinRes.body.token.publicSecret;
+    const tokenId = joinRes.body.token.id as string;
+    const secret = joinRes.body.token.publicSecret as string;
     expect(secret).toMatch(/^[0-9a-f]{32}$/);
 
-    // Verify public GET and owner tokens GET never leak publicSecret.
     const passRes = await request(app).get(`/api/tokens/${tokenId}`);
     expect(passRes.status).toBe(200);
     expect(passRes.body.token.publicSecret).toBeUndefined();
@@ -192,7 +198,6 @@ describe.runIf(hasAtlasUri)('Queue & Token end-to-end integration tests (real Mo
     expect(ownerListRes.status).toBe(200);
     expect(ownerListRes.body.activeTokens[0].publicSecret).toBeUndefined();
 
-    // Illegal jump WAITING -> COMPLETED must fail with 409.
     const illegalJump = await request(app)
       .patch(`/api/tokens/${tokenId}/status`)
       .set('Authorization', `Bearer ${tokenA}`)
@@ -200,7 +205,6 @@ describe.runIf(hasAtlasUri)('Queue & Token end-to-end integration tests (real Mo
     expect(illegalJump.status).toBe(409);
     expect(illegalJump.body.error.code).toBe('INVALID_STATE_TRANSITION');
 
-    // Visitor cancel without secret -> 401; wrong secret -> 403; matching secret -> 200.
     const noSecretCancel = await request(app)
       .patch(`/api/tokens/${tokenId}/status`)
       .send({ status: 'CANCELLED' });
@@ -219,20 +223,20 @@ describe.runIf(hasAtlasUri)('Queue & Token end-to-end integration tests (real Mo
     expect(okCancel.body.token.closedAt).toBeTruthy();
 
     const queueAfterCancel = await Queue.findOne({ slug }).lean();
-    expect(queueAfterCancel.activeCount).toBe(0);
-  });
+    expect(queueAfterCancel?.activeCount).toBe(0);
+  }, 20000);
 
   it('6. Query-time check-in grace expiry transitions overdue CALLED token to EXPIRED and decrements activeCount safely', async () => {
     const created = await request(app)
       .post('/api/queues')
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ name: 'Expiry Desk', maxCapacity: 5, graceMinutes: 2 });
-    const slug = created.body.queue.slug;
+    const slug = created.body.queue.slug as string;
 
     const joinRes = await request(app)
       .post(`/api/queues/${slug}/tokens`)
       .send({ visitorName: 'Late Visitor' });
-    const tokenId = joinRes.body.token.id;
+    const tokenId = joinRes.body.token.id as string;
 
     const callRes = await request(app)
       .patch(`/api/queues/${slug}/next`)
@@ -240,7 +244,6 @@ describe.runIf(hasAtlasUri)('Queue & Token end-to-end integration tests (real Mo
     expect(callRes.status).toBe(200);
     expect(callRes.body.token.status).toBe('CALLED');
 
-    // Force checkInExpiresAt into the past.
     await Token.updateOne(
       { _id: tokenId },
       { $set: { checkInExpiresAt: new Date(Date.now() - 10_000) } }
@@ -251,31 +254,29 @@ describe.runIf(hasAtlasUri)('Queue & Token end-to-end integration tests (real Mo
     expect(passRes.body.token.status).toBe('EXPIRED');
     expect(passRes.body.token.closedAt).toBeTruthy();
 
-    // Calling GET again must NOT double-decrement activeCount below 0.
     await request(app).get(`/api/tokens/${tokenId}`);
     const queueDoc = await Queue.findOne({ slug }).lean();
-    expect(queueDoc.activeCount).toBe(0);
-  });
+    expect(queueDoc?.activeCount).toBe(0);
+  }, 20000);
 
   it('7. Analytics aggregation returns exact totalServed, totalExpired, noShowRatePercent, and rolling wait time', async () => {
     const created = await request(app)
       .post('/api/queues')
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ name: 'Metrics Desk', maxCapacity: 10, graceMinutes: 5 });
-    const slug = created.body.queue.slug;
+    const slug = created.body.queue.slug as string;
 
-    const simRes = await request(app)
-      .post(`/api/queues/${slug}/simulate`)
-      .set('Authorization', `Bearer ${tokenA}`)
-      .send({ count: 3 });
-    expect(simRes.status).toBe(201);
-    expect(simRes.body.createdCount).toBe(3);
+    for (const visitorName of ['Visitor One', 'Visitor Two', 'Visitor Three']) {
+      const joinRes = await request(app)
+        .post(`/api/queues/${slug}/tokens`)
+        .send({ visitorName });
+      expect(joinRes.status).toBe(201);
+    }
 
-    // Token 1: WAITING -> CALLED -> SERVING -> COMPLETED
     const call1 = await request(app)
       .patch(`/api/queues/${slug}/next`)
       .set('Authorization', `Bearer ${tokenA}`);
-    const id1 = call1.body.token.id;
+    const id1 = call1.body.token.id as string;
     await request(app)
       .patch(`/api/tokens/${id1}/status`)
       .set('Authorization', `Bearer ${tokenA}`)
@@ -285,11 +286,10 @@ describe.runIf(hasAtlasUri)('Queue & Token end-to-end integration tests (real Mo
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ status: 'COMPLETED' });
 
-    // Token 2: WAITING -> CALLED -> EXPIRED
     const call2 = await request(app)
       .patch(`/api/queues/${slug}/next`)
       .set('Authorization', `Bearer ${tokenA}`);
-    const id2 = call2.body.token.id;
+    const id2 = call2.body.token.id as string;
     await request(app)
       .patch(`/api/tokens/${id2}/status`)
       .set('Authorization', `Bearer ${tokenA}`)
@@ -306,23 +306,27 @@ describe.runIf(hasAtlasUri)('Queue & Token end-to-end integration tests (real Mo
     expect(analyticsRes.body.analytics.noShowRatePercent).toBe(50);
     expect(analyticsRes.body.analytics.totalTokensIssued).toBe(3);
     expect(analyticsRes.body.analytics.hourlyVolume.length).toBeGreaterThanOrEqual(1);
-  });
+  }, 20000);
 
-  it('8. Simulate endpoint respects queue capacity and stops cleanly with QUEUE_FULL', async () => {
+  it('8. Simulate endpoint works for demo organizer, respects queue capacity, and stops cleanly with QUEUE_FULL', async () => {
+    const demoRes = await request(app).post('/api/auth/demo');
+    expect(demoRes.status).toBe(200);
+    const demoToken = demoRes.body.token as string;
+
     const created = await request(app)
       .post('/api/queues')
-      .set('Authorization', `Bearer ${tokenA}`)
+      .set('Authorization', `Bearer ${demoToken}`)
       .send({ name: 'Tiny Desk', maxCapacity: 2, graceMinutes: 5 });
-    const slug = created.body.queue.slug;
+    const slug = created.body.queue.slug as string;
 
     const simRes = await request(app)
       .post(`/api/queues/${slug}/simulate`)
-      .set('Authorization', `Bearer ${tokenA}`)
+      .set('Authorization', `Bearer ${demoToken}`)
       .send({});
 
     expect(simRes.status).toBe(201);
     expect(simRes.body.createdCount).toBe(2);
     expect(simRes.body.stopReason).toBe('QUEUE_FULL');
     expect(ownerA.id).toBeTruthy();
-  });
+  }, 20000);
 });

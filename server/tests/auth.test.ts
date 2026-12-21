@@ -33,7 +33,7 @@ describe('Models and Auth module', () => {
 
       expect(user.name).toBe('Alice Organizer');
       expect(user.email).toBe('alice@example.com');
-      const json = user.toJSON();
+      const json = user.toJSON() as Record<string, unknown>;
       expect(json.passwordHash).toBeUndefined();
       expect(json.__v).toBeUndefined();
       expect(json.email).toBe('alice@example.com');
@@ -153,12 +153,16 @@ describe('Models and Auth module', () => {
 
       const userId = new mongoose.Types.ObjectId();
       vi.spyOn(User, 'findOne').mockResolvedValue(null);
-      const createSpy = vi.spyOn(User, 'create').mockImplementation(async (doc) => ({
+      const createSpy = vi.spyOn(User, 'create').mockImplementation((async (doc: {
+        name: string;
+        email: string;
+        passwordHash: string;
+      }) => ({
         _id: userId,
         name: doc.name,
         email: doc.email,
         passwordHash: doc.passwordHash,
-      }));
+      })) as never);
 
       const res = await request(app).post('/api/auth/register').send({
         name: 'Jane Doe',
@@ -174,11 +178,11 @@ describe('Models and Auth module', () => {
       });
       expect(typeof res.body.token).toBe('string');
 
-      const createdArg = createSpy.mock.calls[0][0];
+      const createdArg = createSpy.mock.calls[0][0] as unknown as { passwordHash: string };
       expect(createdArg.passwordHash).not.toBe('SuperSecretPassword123');
       expect(await bcrypt.compare('SuperSecretPassword123', createdArg.passwordHash)).toBe(true);
 
-      const decoded = jwt.verify(res.body.token, env.JWT_SECRET);
+      const decoded = jwt.verify(res.body.token, env.JWT_SECRET) as jwt.JwtPayload;
       expect(decoded.sub).toBe(userId.toString());
       expect(decoded.email).toBe('jane@example.com');
     });
@@ -187,7 +191,7 @@ describe('Models and Auth module', () => {
       vi.spyOn(User, 'findOne').mockResolvedValue({
         _id: new mongoose.Types.ObjectId(),
         email: 'jane@example.com',
-      });
+      } as never);
 
       const res = await request(app).post('/api/auth/register').send({
         name: 'Jane Doe',
@@ -208,7 +212,7 @@ describe('Models and Auth module', () => {
         name: 'Jane Doe',
         email: 'jane@example.com',
         passwordHash,
-      });
+      } as never);
 
       const wrongRes = await request(app).post('/api/auth/login').send({
         email: 'jane@example.com',
@@ -227,17 +231,22 @@ describe('Models and Auth module', () => {
         name: 'Jane Doe',
         email: 'jane@example.com',
       });
-      expect(jwt.verify(okRes.body.token, env.JWT_SECRET).sub).toBe(userId.toString());
+      expect((jwt.verify(okRes.body.token, env.JWT_SECRET) as jwt.JwtPayload).sub).toBe(
+        userId.toString()
+      );
     });
 
     it('POST /api/auth/demo idempotently ensures demo organizer + City Clinic — Morning OPD queue and returns JWT', async () => {
       const demoUserId = new mongoose.Types.ObjectId();
       const demoQueueId = new mongoose.Types.ObjectId();
-      let storedUser = null;
-      let storedQueue = null;
+      let storedUser: Record<string, unknown> | null = null;
+      let storedQueue: Record<string, unknown> | null = null;
 
-      vi.spyOn(User, 'findOne').mockImplementation(async () => storedUser);
-      vi.spyOn(User, 'findOneAndUpdate').mockImplementation(async (_filter, update) => {
+      vi.spyOn(User, 'findOne').mockImplementation((async () => storedUser) as never);
+      vi.spyOn(User, 'findOneAndUpdate').mockImplementation((async (
+        _filter: unknown,
+        update: { $setOnInsert: Record<string, unknown> }
+      ) => {
         if (!storedUser) {
           storedUser = {
             _id: demoUserId,
@@ -245,10 +254,13 @@ describe('Models and Auth module', () => {
           };
         }
         return storedUser;
-      });
+      }) as never);
 
-      vi.spyOn(Queue, 'findOne').mockImplementation(async () => storedQueue);
-      vi.spyOn(Queue, 'findOneAndUpdate').mockImplementation(async (_filter, update) => {
+      vi.spyOn(Queue, 'findOne').mockImplementation((async () => storedQueue) as never);
+      vi.spyOn(Queue, 'findOneAndUpdate').mockImplementation((async (
+        _filter: unknown,
+        update: { $setOnInsert: Record<string, unknown> }
+      ) => {
         if (!storedQueue) {
           storedQueue = {
             _id: demoQueueId,
@@ -256,7 +268,7 @@ describe('Models and Auth module', () => {
           };
         }
         return storedQueue;
-      });
+      }) as never);
 
       const firstRes = await request(app).post('/api/auth/demo');
       expect(firstRes.status).toBe(200);
@@ -271,7 +283,9 @@ describe('Models and Auth module', () => {
         slug: 'city-clinic-morning-opd',
         locationLabel: 'Building A, Ground Floor',
       });
-      expect(jwt.verify(firstRes.body.token, env.JWT_SECRET).sub).toBe(demoUserId.toString());
+      expect((jwt.verify(firstRes.body.token, env.JWT_SECRET) as jwt.JwtPayload).sub).toBe(
+        demoUserId.toString()
+      );
 
       const secondRes = await request(app).post('/api/auth/demo');
       expect(secondRes.status).toBe(200);

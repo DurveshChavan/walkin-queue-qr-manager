@@ -1,6 +1,15 @@
-import mongoose from 'mongoose';
+import mongoose, { type Model, type Types } from 'mongoose';
 
-const userSchema = new mongoose.Schema(
+export interface IUser {
+  _id: Types.ObjectId;
+  name: string;
+  email: string;
+  passwordHash: string;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+const userSchema = new mongoose.Schema<IUser>(
   {
     name: {
       type: String,
@@ -22,7 +31,7 @@ const userSchema = new mongoose.Schema(
   {
     timestamps: true,
     toJSON: {
-      transform(_doc, ret) {
+      transform(_doc, ret: Record<string, unknown>) {
         delete ret.passwordHash;
         delete ret.__v;
         return ret;
@@ -31,6 +40,7 @@ const userSchema = new mongoose.Schema(
   }
 );
 
-export const User = mongoose.models.User || mongoose.model('User', userSchema);
+export const User: Model<IUser> =
+  (mongoose.models.User as Model<IUser>) || mongoose.model<IUser>('User', userSchema);
 
 export default User;

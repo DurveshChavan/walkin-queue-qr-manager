@@ -1,4 +1,4 @@
-import express from 'express';
+import express, { type Express } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
 import mongoose from 'mongoose';
@@ -9,29 +9,34 @@ import authRoutes from './routes/authRoutes.js';
 import queueRoutes from './routes/queueRoutes.js';
 import tokenRoutes from './routes/tokenRoutes.js';
 
-const MONGO_READY_STATES = {
+const MONGO_READY_STATES: Readonly<Record<number, string>> = {
   0: 'disconnected',
   1: 'connected',
   2: 'connecting',
   3: 'disconnecting',
 };
 
-const app = express();
+const app: Express = express();
 
 app.set('trust proxy', 1);
 app.use(helmet());
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || env.CLIENT_ORIGINS.includes(origin)) {
-        return callback(null, true);
+      if (origin === 'null') {
+        callback(new AppError(403, 'Origin not allowed by CORS', 'CORS_FORBIDDEN'));
+        return;
       }
-      return callback(new AppError(403, 'Origin not allowed by CORS', 'CORS_FORBIDDEN'));
+      if (!origin || env.CLIENT_ORIGINS.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(new AppError(403, 'Origin not allowed by CORS', 'CORS_FORBIDDEN'));
     },
     credentials: true,
   })
 );
-app.use(express.json());
+app.use(express.json({ limit: '100kb' }));
 
 app.get('/api/health', async (_req, res) => {
   if (env.NODE_ENV !== 'test') {

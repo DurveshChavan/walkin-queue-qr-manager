@@ -6,7 +6,10 @@ export const slugSchema = z
   .toLowerCase()
   .min(2, 'Slug must be at least 2 characters')
   .max(80, 'Slug must be at most 80 characters')
-  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug may only contain lowercase letters, numbers, and single hyphens');
+  .regex(
+    /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+    'Slug may only contain lowercase letters, numbers, and single hyphens'
+  );
 
 export const slugParamSchema = z.object({
   slug: slugSchema,
@@ -20,8 +23,17 @@ export const createQueueSchema = z.object({
   name: z.string().trim().min(2, 'Queue name must be at least 2 characters').max(100),
   locationLabel: z.string().trim().max(120).optional().default(''),
   slug: slugSchema.optional(),
-  maxCapacity: z.coerce.number().int().min(1, 'Capacity must be at least 1').max(500, 'Capacity cannot exceed 500'),
-  graceMinutes: z.coerce.number().int().min(1, 'Grace period must be at least 1 minute').max(60, 'Grace period cannot exceed 60 minutes').default(5),
+  maxCapacity: z.coerce
+    .number()
+    .int()
+    .min(1, 'Capacity must be at least 1')
+    .max(500, 'Capacity cannot exceed 500'),
+  graceMinutes: z.coerce
+    .number()
+    .int()
+    .min(1, 'Grace period must be at least 1 minute')
+    .max(60, 'Grace period cannot exceed 60 minutes')
+    .default(5),
 });
 
 export const updateQueueSchema = z
@@ -49,3 +61,11 @@ export const updateTokenStatusSchema = z.object({
 export const simulateWalkInsSchema = z.object({
   count: z.coerce.number().int().min(1).max(5).optional().default(5),
 });
+
+export type SlugParam = z.infer<typeof slugParamSchema>;
+export type TokenIdParam = z.infer<typeof tokenIdParamSchema>;
+export type CreateQueueInput = z.infer<typeof createQueueSchema>;
+export type UpdateQueueInput = z.infer<typeof updateQueueSchema>;
+export type JoinQueueInput = z.infer<typeof joinQueueSchema>;
+export type UpdateTokenStatusInput = z.infer<typeof updateTokenStatusSchema>;
+export type SimulateWalkInsInput = z.infer<typeof simulateWalkInsSchema>;

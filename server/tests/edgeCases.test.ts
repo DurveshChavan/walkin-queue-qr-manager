@@ -1,5 +1,5 @@
 import express from 'express';
-import mongoose from 'mongoose';
+import mongoose, { type Mongoose } from 'mongoose';
 import request from 'supertest';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
@@ -33,12 +33,20 @@ describe('Phase 1 edge cases', () => {
       CLIENT_ORIGIN: 'http://localhost:5173',
     };
 
-    it('rejects wildcard subdomain origins like https://*.example.com', () => {
-      const result = envSchema.safeParse({
-        ...baseEnv,
-        CLIENT_ORIGIN: 'https://*.example.com',
-      });
-      expect(result.success).toBe(false);
+    it('rejects wildcard subdomain origins and literal null origin', () => {
+      expect(
+        envSchema.safeParse({
+          ...baseEnv,
+          CLIENT_ORIGIN: 'https://*.example.com',
+        }).success
+      ).toBe(false);
+
+      expect(
+        envSchema.safeParse({
+          ...baseEnv,
+          CLIENT_ORIGIN: 'null',
+        }).success
+      ).toBe(false);
     });
 
     it('rejects origins with embedded credentials or non-root paths', () => {
@@ -57,13 +65,17 @@ describe('Phase 1 edge cases', () => {
       ).toBe(false);
     });
 
-    it('normalizes trailing slashes and deduplicates CLIENT_ORIGIN entries', () => {
+    it('normalizes trailing slashes, deduplicates CLIENT_ORIGIN, and trims NODE_ENV', () => {
       const result = envSchema.safeParse({
         ...baseEnv,
+        NODE_ENV: 'production\r\n',
         CLIENT_ORIGIN: 'https://app.example.com/, https://app.example.com',
       });
       expect(result.success).toBe(true);
-      expect(result.data.CLIENT_ORIGIN).toEqual(['https://app.example.com']);
+      if (result.success) {
+        expect(result.data.NODE_ENV).toBe('production');
+        expect(result.data.CLIENT_ORIGIN).toEqual(['https://app.example.com']);
+      }
     });
 
     it('rejects non-mongodb MONGO_URI and whitespace-only JWT_SECRET', () => {
@@ -85,11 +97,11 @@ describe('Phase 1 edge cases', () => {
 
   describe('connectDB caching and reconnect behavior', () => {
     it('shares an in-flight connection promise across concurrent callers', async () => {
-      let resolveConnect;
+      let resolveConnect!: (value: Mongoose) => void;
       const connectSpy = vi.spyOn(mongoose, 'connect').mockImplementation(
         () =>
-          new Promise((resolve) => {
-            resolveConnect = () => resolve(mongoose);
+          new Promise<Mongoose>((resolve) => {
+            resolveConnect = resolve;
           })
       );
 
@@ -97,7 +109,7 @@ describe('Phase 1 edge cases', () => {
       const second = connectDB();
       expect(connectSpy).toHaveBeenCalledTimes(1);
 
-      resolveConnect();
+      resolveConnect(mongoose);
       const [connA, connB] = await Promise.all([first, second]);
       expect(connA).toBe(mongoose);
       expect(connB).toBe(mongoose);
@@ -115,14 +127,12 @@ describe('Phase 1 edge cases', () => {
       await expect(connectDB()).rejects.toThrow('Connection refused');
       expect(connectSpy).toHaveBeenCalledTimes(1);
 
-      // Inside 5s cooldown: fails fast with 503 without calling mongoose.connect again
       await expect(connectDB()).rejects.toMatchObject({
         statusCode: 503,
         code: 'SERVICE_UNAVAILABLE',
       });
       expect(connectSpy).toHaveBeenCalledTimes(1);
 
-      // After 5s cooldown elapses: retries mongoose.connect
       vi.advanceTimersByTime(5001);
       await expect(connectDB()).resolves.toBe(mongoose);
       expect(connectSpy).toHaveBeenCalledTimes(2);
@@ -134,7 +144,6 @@ describe('Phase 1 edge cases', () => {
       await connectDB();
       expect(connectSpy).toHaveBeenCalledTimes(1);
 
-      // Simulate readyState remaining 0 (disconnected) after cached.conn was already populated
       await connectDB();
       expect(connectSpy).toHaveBeenCalledTimes(2);
     });
@@ -153,7 +162,7 @@ describe('Phase 1 edge cases', () => {
     });
 
     testApp.get('/unhandled-400', () => {
-      const err = new Error('Internal parser detail');
+      const err = new Error('Internal parser detail') as Error & { status?: number };
       err.status = 400;
       throw err;
     });
@@ -169,7 +178,9 @@ describe('Phase 1 edge cases', () => {
     });
 
     testApp.get('/duplicate-cause', () => {
-      const err = new Error('Write failed');
+      const err = new Error('Write failed') as Error & {
+        cause?: { code: number; keyValue: Record<string, string> };
+      };
       err.cause = { code: 11000, keyValue: { code: 'A-101' } };
       throw err;
     });
@@ -241,32 +252,31 @@ describe('Phase 1 edge cases', () => {
   });
 
   describe('non-test health endpoint resilience when DB is unreachable', () => {
-    it('returns 200 on /api/health, 503 on /api/health/ready, and fails fast on API routes', async () => {
+    it('returns 200 on /api/health, 503 on /api/health/ready, and fails fast in production', async () => {
       vi.resetModules();
-      process.env.NODE_ENV = 'development';
+      process.env.NODE_ENV = 'production';
 
       const dbErr = new Error('connect ECONNREFUSED');
       dbErr.name = 'MongoServerSelectionError';
       const connectSpy = vi.spyOn(mongoose, 'connect').mockRejectedValue(dbErr);
 
-      const { app: devApp } = await import('../src/app.js');
+      const { app: prodApp } = await import('../src/app.js');
 
-      const healthRes = await request(devApp).get('/api/health');
+      const healthRes = await request(prodApp).get('/api/health');
       expect(healthRes.status).toBe(200);
       expect(healthRes.body.status).toBe('ok');
       expect(healthRes.body.ready).toBe(false);
       expect(healthRes.body.dbState).toBe('disconnected');
 
-      const readyRes = await request(devApp).get('/api/health/ready');
+      const readyRes = await request(prodApp).get('/api/health/ready');
       expect(readyRes.status).toBe(503);
       expect(readyRes.body.status).toBe('not_ready');
       expect(readyRes.body.dbState).toBe('disconnected');
 
-      const otherRes = await request(devApp).get('/api/anything-else');
+      const otherRes = await request(prodApp).get('/api/anything-else');
       expect(otherRes.status).toBe(503);
       expect(otherRes.body.error.code).toBe('SERVICE_UNAVAILABLE');
 
-      // Cooldown prevented repeated mongoose.connect attempts across /api/health/ready and /api/anything-else
       expect(connectSpy).toHaveBeenCalledTimes(1);
     });
   });

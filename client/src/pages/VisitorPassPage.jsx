@@ -1,15 +1,25 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
   Clock,
   MapPin,
   RefreshCw,
+  RotateCcw,
   Ticket,
   XCircle,
 } from 'lucide-react';
-import { getVisitorSecret, removeVisitorSecret, tokenApi } from '../api/client.js';
+import {
+  clearActivePassForQueue,
+  getActivePassForQueue,
+  getVisitorSecret,
+  queueApi,
+  removeVisitorSecret,
+  saveActivePassForQueue,
+  saveVisitorSecret,
+  tokenApi,
+} from '../api/client.js';
 import HealthBanner from '../components/HealthBanner.jsx';
 
 const TERMINAL_STATUSES = new Set(['COMPLETED', 'EXPIRED', 'CANCELLED']);
@@ -23,6 +33,7 @@ function formatTimer(totalSeconds) {
 
 export default function VisitorPassPage() {
   const { tokenId } = useParams();
+  const navigate = useNavigate();
 
   const [pass, setPass] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -31,8 +42,7 @@ export default function VisitorPassPage() {
   const [secondsLeft, setSecondsLeft] = useState(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [leaving, setLeaving] = useState(false);
-
-  const visitorSecret = getVisitorSecret(tokenId);
+  const [rejoining, setRejoining] = useState(false);
 
   const loadPass = useCallback(async () => {
     try {
@@ -40,7 +50,27 @@ export default function VisitorPassPage() {
       setPass(data);
       setNotFound(false);
       setError('');
-      if (data.token?.status === 'CALLED' && data.token?.checkInExpiresAt) {
+
+      const slug = data?.queue?.slug;
+      const status = data?.token?.status;
+
+      if (slug && TERMINAL_STATUSES.has(status)) {
+        const saved = getActivePassForQueue(slug);
+        if (saved?.tokenId === data.token.id) {
+          clearActivePassForQueue(slug);
+        }
+      } else if (slug && data?.token?.id) {
+        const secret = getVisitorSecret(data.token.id) || getActivePassForQueue(slug)?.publicSecret || null;
+        if (secret) saveVisitorSecret(data.token.id, secret);
+        saveActivePassForQueue(slug, {
+          tokenId: data.token.id,
+          tokenNumber: data.token.tokenNumber,
+          visitorName: data.token.visitorName,
+          publicSecret: secret,
+        });
+      }
+
+      if (status === 'CALLED' && data.token?.checkInExpiresAt) {
         const remaining = Math.max(
           0,
           Math.ceil((new Date(data.token.checkInExpiresAt).getTime() - Date.now()) / 1000)
@@ -90,15 +120,18 @@ export default function VisitorPassPage() {
   }, [pass?.token?.status, pass?.token?.checkInExpiresAt, loadPass]);
 
   async function handleLeaveQueue() {
-    if (!visitorSecret) return;
+    const slug = pass?.queue?.slug;
+    const secret = getVisitorSecret(tokenId) || (slug ? getActivePassForQueue(slug)?.publicSecret : null);
+    if (!secret) return;
     setLeaving(true);
     setError('');
     try {
       await tokenApi.updateStatus(tokenId, 'CANCELLED', {
-        publicSecret: visitorSecret,
+        publicSecret: secret,
         auth: false,
       });
       removeVisitorSecret(tokenId);
+      if (slug) clearActivePassForQueue(slug);
       setConfirmLeave(false);
       await loadPass();
     } catch (err) {
@@ -108,11 +141,47 @@ export default function VisitorPassPage() {
     }
   }
 
+  async function handleRejoinSameDetails() {
+    if (!pass?.queue?.slug || !pass?.token?.visitorName) return;
+    setRejoining(true);
+    setError('');
+    try {
+      const data = await queueApi.join(pass.queue.slug, {
+        visitorName: pass.token.visitorName,
+        visitorNote: pass.token.visitorNote || '',
+      });
+      if (data.token?.id) {
+        if (data.token.publicSecret) {
+          saveVisitorSecret(data.token.id, data.token.publicSecret);
+        }
+        saveActivePassForQueue(pass.queue.slug, {
+          tokenId: data.token.id,
+          tokenNumber: data.token.tokenNumber,
+          visitorName: data.token.visitorName,
+          publicSecret: data.token.publicSecret || null,
+        });
+        navigate(`/pass/${data.token.id}`);
+      }
+    } catch (err) {
+      setError(err.message || 'Could not rejoin queue right now.');
+    } finally {
+      setRejoining(false);
+    }
+  }
+
   const status = pass?.token?.status || 'WAITING';
   const statusClass = status.toLowerCase();
   const isCalled = status === 'CALLED';
   const isTerminal = TERMINAL_STATUSES.has(status);
+  const canQuickRejoin = status === 'EXPIRED' || status === 'CANCELLED';
+  const visitorSecret =
+    getVisitorSecret(tokenId) ||
+    (pass?.queue?.slug ? getActivePassForQueue(pass.queue.slug)?.publicSecret : null);
   const canLeave = status === 'WAITING' && Boolean(visitorSecret);
+
+  const totalGraceSeconds = Math.max(1, (pass?.queue?.graceMinutes ?? 5) * 60);
+  const currentLeft = secondsLeft ?? pass?.remainingSeconds ?? 0;
+  const countdownPct = Math.max(0, Math.min(100, Math.round((currentLeft / totalGraceSeconds) * 100)));
 
   return (
     <>
@@ -189,11 +258,14 @@ export default function VisitorPassPage() {
               {isCalled && (
                 <div className="countdown-box" role="status" aria-live="polite">
                   <div style={{ fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.07em', color: '#d7dde7', marginBottom: '0.3rem' }}>
-                    Your turn — check in within
+                    Check in at the desk within
                   </div>
-                  <div className="countdown-time">{formatTimer(secondsLeft ?? pass.remainingSeconds ?? 0)}</div>
-                  <div style={{ fontSize: '0.82rem', color: '#b7c0cf', marginTop: '0.3rem' }}>
-                    Please walk up to the counter before the timer expires.
+                  <div className="countdown-time">{formatTimer(currentLeft)}</div>
+                  <div className="countdown-bar-track" aria-hidden="true">
+                    <div className="countdown-bar-fill" style={{ width: `${countdownPct}%` }} />
+                  </div>
+                  <div style={{ fontSize: '0.82rem', color: '#b7c0cf' }}>
+                    Please walk up to the counter before the timer runs out.
                   </div>
                 </div>
               )}
@@ -215,7 +287,7 @@ export default function VisitorPassPage() {
               {status === 'EXPIRED' && (
                 <div className="alert alert-error">
                   <AlertTriangle size={18} />
-                  <span>This pass expired because the check-in window passed. You may rejoin the queue below.</span>
+                  <span>Your check-in window expired. Rejoin with the same details in one click, or enter different details below.</span>
                 </div>
               )}
 
@@ -307,7 +379,28 @@ export default function VisitorPassPage() {
                 </div>
               )}
 
-              {isTerminal && pass.queue?.slug && (
+              {canQuickRejoin && pass.queue?.slug && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-block"
+                    onClick={handleRejoinSameDetails}
+                    disabled={rejoining}
+                  >
+                    <RotateCcw size={15} />
+                    <span>
+                      {rejoining
+                        ? 'Rejoining Line…'
+                        : `Rejoin with Same Details (${pass.token.visitorName})`}
+                    </span>
+                  </button>
+                  <Link to={`/q/${pass.queue.slug}`} className="btn btn-block">
+                    Use Different Details
+                  </Link>
+                </div>
+              )}
+
+              {status === 'COMPLETED' && pass.queue?.slug && (
                 <Link to={`/q/${pass.queue.slug}`} className="btn btn-primary btn-block">
                   Rejoin {pass.queue.name}
                 </Link>

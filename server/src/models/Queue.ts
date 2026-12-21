@@ -1,6 +1,21 @@
-import mongoose from 'mongoose';
+import mongoose, { type Model, type Types } from 'mongoose';
 
-const queueSchema = new mongoose.Schema(
+export interface IQueue {
+  _id: Types.ObjectId;
+  ownerId: Types.ObjectId;
+  name: string;
+  locationLabel: string;
+  slug: string;
+  isOpen: boolean;
+  maxCapacity: number;
+  graceMinutes: number;
+  lastTokenNumber: number;
+  activeCount: number;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+const queueSchema = new mongoose.Schema<IQueue>(
   {
     ownerId: {
       type: mongoose.Schema.Types.ObjectId,
@@ -58,6 +73,7 @@ const queueSchema = new mongoose.Schema(
   }
 );
 
-export const Queue = mongoose.models.Queue || mongoose.model('Queue', queueSchema);
+export const Queue: Model<IQueue> =
+  (mongoose.models.Queue as Model<IQueue>) || mongoose.model<IQueue>('Queue', queueSchema);
 
 export default Queue;

@@ -1,14 +1,24 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, Clock, MapPin, RefreshCw, Ticket, Users } from 'lucide-react';
-import { queueApi, saveVisitorSecret } from '../api/client.js';
+import {
+  clearActivePassForQueue,
+  getActivePassForQueue,
+  queueApi,
+  saveActivePassForQueue,
+  saveVisitorSecret,
+  tokenApi,
+} from '../api/client.js';
 import HealthBanner from '../components/HealthBanner.jsx';
+
+const ACTIVE_STATUSES = new Set(['WAITING', 'CALLED', 'SERVING']);
 
 export default function PublicJoinPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
 
   const [queue, setQueue] = useState(null);
+  const [resumePass, setResumePass] = useState(null);
   const [loading, setLoading] = useState(true);
   const [visitorName, setVisitorName] = useState('');
   const [visitorNote, setVisitorNote] = useState('');
@@ -38,14 +48,64 @@ export default function PublicJoinPage() {
     return () => window.clearInterval(interval);
   }, [loadQueue]);
 
+  // Recover an active pass if the visitor pressed Back, closed the tab, or re-scanned the QR.
+  useEffect(() => {
+    let active = true;
+    const saved = getActivePassForQueue(slug);
+    if (!saved?.tokenId) {
+      setResumePass(null);
+      return () => {
+        active = false;
+      };
+    }
+
+    tokenApi
+      .getPass(saved.tokenId)
+      .then((res) => {
+        if (!active) return;
+        const status = res?.token?.status;
+        if (ACTIVE_STATUSES.has(status)) {
+          if (saved.publicSecret) {
+            saveVisitorSecret(saved.tokenId, saved.publicSecret);
+          }
+          setResumePass({
+            tokenId: res.token.id,
+            tokenNumber: res.token.tokenNumber,
+            visitorName: res.token.visitorName,
+            status,
+          });
+        } else {
+          clearActivePassForQueue(slug);
+          setResumePass(null);
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        clearActivePassForQueue(slug);
+        setResumePass(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [slug]);
+
   async function handleJoin(event) {
     event.preventDefault();
     setError('');
     setSubmitting(true);
     try {
       const data = await queueApi.join(slug, { visitorName, visitorNote });
-      if (data.token?.id && data.token?.publicSecret) {
-        saveVisitorSecret(data.token.id, data.token.publicSecret);
+      if (data.token?.id) {
+        if (data.token.publicSecret) {
+          saveVisitorSecret(data.token.id, data.token.publicSecret);
+        }
+        saveActivePassForQueue(slug, {
+          tokenId: data.token.id,
+          tokenNumber: data.token.tokenNumber,
+          visitorName: data.token.visitorName,
+          publicSecret: data.token.publicSecret || null,
+        });
       }
       navigate(`/pass/${data.token.id}`);
     } catch (err) {
@@ -93,6 +153,32 @@ export default function PublicJoinPage() {
           </section>
         ) : (
           <section className="card" style={{ boxShadow: 'var(--shadow-md)' }}>
+            {resumePass && (
+              <div
+                className="alert alert-amber"
+                style={{
+                  flexDirection: 'column',
+                  alignItems: 'stretch',
+                  gap: '0.6rem',
+                  marginBottom: '1.15rem',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                  <strong>Already in line — Token #{resumePass.tokenNumber}</strong>
+                  <span className={`badge badge-${resumePass.status.toLowerCase()}`}>
+                    {resumePass.status}
+                  </span>
+                </div>
+                <span style={{ fontSize: '0.84rem' }}>
+                  We found an active pass for <strong>{resumePass.visitorName}</strong> on this device.
+                </span>
+                <Link to={`/pass/${resumePass.tokenId}`} className="btn btn-dark btn-sm btn-block">
+                  <Ticket size={14} />
+                  <span>Resume Your Live Pass (#{resumePass.tokenNumber})</span>
+                </Link>
+              </div>
+            )}
+
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', marginBottom: '0.75rem' }}>
               <div>
                 <h1 style={{ fontSize: '1.5rem' }}>{queue.name}</h1>
