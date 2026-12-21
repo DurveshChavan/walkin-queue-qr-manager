@@ -140,9 +140,10 @@ export const errorHandler: ErrorRequestHandler = (err: MongoLikeError, _req, res
       ? rawStatus
       : 500;
 
-  const isProd = process.env.NODE_ENV === 'production';
+  const nodeEnv = process.env.NODE_ENV?.trim();
+  const isProd = nodeEnv === 'production';
 
-  if (statusCode >= 500 && process.env.NODE_ENV !== 'test') {
+  if (statusCode >= 500 && nodeEnv !== 'test') {
     console.error('[errorHandler]', err);
   }
 

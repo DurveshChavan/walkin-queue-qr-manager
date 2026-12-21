@@ -207,6 +207,16 @@ describe('Phase 1 edge cases', () => {
           message: 'Request could not be processed',
         },
       });
+
+      process.env.NODE_ENV = 'production\r\n';
+      const res500Trim = await request(testApp).get('/unhandled-500');
+      expect(res500Trim.status).toBe(500);
+      expect(res500Trim.body).toEqual({
+        error: {
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'Internal server error',
+        },
+      });
     });
 
     it('maps malformed JSON to 400 INVALID_JSON and oversized body to 413 PAYLOAD_TOO_LARGE', async () => {
