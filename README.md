@@ -18,11 +18,12 @@ Clinics, college admin desks, campus labs, and local service counters struggle w
 This application solves that with two frictionless workflows:
 
 - **Organizer Console (JWT Protected + 1-Click Demo Login):**
-  - Launch instantly via **Try Demo Organizer (1-Click)** (`POST /api/auth/demo` idempotently seeds the demo organizer and `City Clinic — Morning OPD`).
+  - Launch instantly via **Instant demo login** (`POST /api/auth/demo` idempotently seeds the demo organizer and `City Clinic — Morning OPD`).
   - Create multiple service counters with custom `maxCapacity` (1–500) and check-in `graceMinutes` (1–60).
-  - Toggle queues Open/Paused, adjust capacity and grace limits live, and copy or download printable **QR Code PNGs** encoding `/q/:slug`.
-  - Click **Simulate 5 Walk-Ins** *(demo organizer account only — hidden in UI and blocked with `403` on the backend for regular accounts)* to evaluate the entire lifecycle in seconds.
-  - Manage turns from a 3-column live desk console: scrollable **Counters** list + **Desk QR Pass** (left), Counter Header (with location/grace/capacity in the right corner) -> **Live Queue Board** -> **Recent Closed Passes** (center), and vertically stacked **MongoDB Aggregation Analytics** (right).
+  - Toggle queues Open/Paused, adjust capacity and grace limits live, and copy or download printable **QR Code PNGs** encoding `/q/:slug` (stacked full-width actions prevent sidebar overflow).
+  - Click **Simulate 5 walk-ins** *(demo organizer account only — hidden in UI and blocked with `403` on the backend for regular accounts)* to evaluate the entire lifecycle in seconds.
+  - Manage turns from a 3-column live desk console: scrollable **Counters** list + **Desk QR pass** (left), Counter Header (with location/grace/capacity in the right corner) -> **Live queue board** with `Active` / `Closed` tabs (center), and vertically stacked **MongoDB Aggregation Analytics** (right).
+  - Unified **light/dark design system** (`#EAE6DE` sand, `#050E14` deep ink, `#226192` blue, `#EF8557` orange reserved for `CALLED` & countdown timers) with an animated radial View Transition toggle, restrained micro-interactions, and a playable responsive **404 Brick Breaker** fallback on unknown routes.
 
 - **Zero-Login Visitor Flow (`/q/:slug` & `/pass/:tokenId`):**
   - Scan the counter QR code or open the public link with **no account required**.
@@ -99,9 +100,10 @@ walkin-queue-qr-manager/
     ├── .env.example
     ├── vercel.json             # SPA rewrite (/(.*) -> /index.html) for QR scans
     └── src/
-        ├── api/client.js       # Fetch wrapper, Bearer JWT, visitor sessionStorage secrets
-        ├── components/         # HealthBanner, QrCodeCard, AnalyticsStrip
-        └── pages/              # AuthPage, DashboardPage, PublicJoinPage, VisitorPassPage
+        ├── api/client.js       # Fetch wrapper, Bearer JWT, visitor localStorage/sessionStorage helpers
+        ├── hooks/useTheme.js   # Persistent light/dark theme hook with radial View Transition
+        ├── components/         # AnalyticsStrip, ArrowRelay, BrandMark, CursorRing, HealthBanner, QrCodeCard, RollText, ThemeToggle
+        └── pages/              # AuthPage, DashboardPage, PublicJoinPage, VisitorPassPage, NotFoundPage (404 Brick Breaker)
 ```
 
 ### 3 MongoDB Collections & Indexes
@@ -234,11 +236,11 @@ npm run build --prefix client
 
 ## 7. 30-Second Evaluator Walkthrough
 
-1. Open **https://walkin-queue-app.vercel.app** and click **Try Demo Organizer (1-Click)**.
-2. In the dashboard, click **Simulate 5 Walk-Ins** and then **Call Next**.
-3. Open **Open Public Join Page** (or scan the Desk QR PNG on your phone) to grab a live pass at `/q/:slug`.
-4. Watch `/pass/:tokenId` auto-poll every 5 seconds, tick down when called, and allow **Leave Queue** while waiting.
-5. Return to the dashboard and click **Start Serving → Complete** or **Mark Expired** to watch the MongoDB analytics strip and 24-hour volume chart update live.
+1. Open **https://walkin-queue-app.vercel.app** and click **Instant demo login**.
+2. In the dashboard, click **Simulate 5 walk-ins** and then **Call next**.
+3. Click **Open public join page** (or scan the Desk QR PNG on your phone) to grab a live pass at `/q/:slug`.
+4. Watch `/pass/:tokenId` auto-poll every 5 seconds, tick down when called, and allow **Leave queue** while waiting.
+5. Return to the dashboard and click **Start serving → Complete** or **Mark expired** to watch the MongoDB analytics strip and 24-hour volume chart update live.
 
 ---
 
