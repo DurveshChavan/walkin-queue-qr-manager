@@ -234,7 +234,27 @@ npm run build --prefix client
 
 ---
 
-## 7. 30-Second Evaluator Walkthrough
+## 7. Screenshots
+
+| Light Mode Landing | Dark Mode Landing |
+| :---: | :---: |
+| ![Landing page light mode](docs/screenshots/01-landing-light-desktop.png) | ![Landing page dark mode](docs/screenshots/02-landing-dark-desktop.png) |
+
+| Organizer Call Board & Stacked QR Card | Mobile Public Join (`/q/:slug`) |
+| :---: | :---: |
+| ![Organizer dashboard live board](docs/screenshots/03-dashboard-live-board.png) | ![Mobile public join page](docs/screenshots/04-public-join-mobile.png) |
+
+| Live Pass (`CALLED` Countdown) | Playable 404 Brick Breaker |
+| :---: | :---: |
+| ![Live visitor pass countdown](docs/screenshots/05-live-pass-called-countdown.png) | ![404 Brick Breaker fallback](docs/screenshots/06-404-brick-breaker.png) |
+
+| Automated Tests (`37/37` Passing) | Code0 (`frigga.code0`) VS Code Session |
+| :---: | :---: |
+| ![Vitest 37 passing tests](docs/screenshots/07-tests-37-passing.png) | ![Code0 VS Code session](docs/screenshots/08-code0-vscode-session.png) |
+
+---
+
+## 8. 30-Second Evaluator Walkthrough
 
 1. Open **https://walkin-queue-app.vercel.app** and click **Instant demo login**.
 2. In the dashboard, click **Simulate 5 walk-ins** and then **Call next**.
@@ -244,9 +264,15 @@ npm run build --prefix client
 
 ---
 
-## 8. AI Development Experience — Code0 (`frigga.code0`)
+## 9. AI Development Experience — Code0 (`frigga.code0`)
 
 This project used **Code0 (`frigga.code0`)** inside VS Code for architectural planning, code review, flow tracing, and verification audits, governed by shared contract files (`AGENTS.md` and `.agents/skills/SKILL.md`).
+
+Detailed standalone logs are published in [`docs/`](docs/):
+- [Code0 Activities Summary](docs/code0-activities-summary.md)
+- [Activity 1 — Phase 1 Scaffold, Express 5 Audit & Error Hardening](docs/code0-activity-1.md)
+- [Activity 2 — MongoDB Models, Indexes, TypeScript Migration & Strict Layering](docs/code0-activity-2.md)
+- [Activity 3 — Atomic Concurrency Guard, State Machine, Security & Deployment Audit](docs/code0-activity-3.md)
 
 ### 5 Documented Code0 Activities
 
@@ -277,7 +303,7 @@ This project used **Code0 (`frigga.code0`)** inside VS Code for architectural pl
 
 ---
 
-## 9. Known Limitations
+## 10. Known Limitations
 
 - **Serverless Rate Limiter Store:** Because the Express backend runs on Vercel Functions, `express-rate-limit`'s default in-memory store resets on cold instances and is not shared across concurrent lambda containers. A production scale-up would back it with Redis / Upstash.
 - **5-Second Polling vs. WebSockets:** Visitor passes poll `GET /api/tokens/:id` every 5 seconds (and the dashboard refreshes every 8 seconds) for stateless reliability on serverless hosting rather than persistent WebSockets.
